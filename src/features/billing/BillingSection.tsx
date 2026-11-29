@@ -10,7 +10,12 @@ import { toAppError } from '../../lib/errors'
 import { newIdempotencyKey } from '../../lib/idempotency'
 import { useSupabase } from '../../lib/supabase-context'
 import {
+  CAEA_REPORT_LABEL,
   CBTE_LABEL,
+  CONTINGENCY_KEY,
+  caeaReportsKey,
+  fetchActiveContingency,
+  fetchCaeaReports,
   DOC_TYPES,
   FISCAL_SETTINGS_KEY,
   FISCAL_STATUS_LABEL,
@@ -56,6 +61,13 @@ export function BillingSection({
   const queryClient = useQueryClient()
   const settings = useQuery({ queryKey: FISCAL_SETTINGS_KEY, queryFn: () => fetchFiscalSettings(client), staleTime: 60_000 })
   const documents = useQuery({ queryKey: documentsKey(saleId), queryFn: () => fetchSaleDocuments(client, saleId) })
+  const contingency = useQuery({ queryKey: CONTINGENCY_KEY, queryFn: () => fetchActiveContingency(client), staleTime: 30_000 })
+  const caeaIds = (documents.data ?? []).filter((d) => d.authorization_kind === 'CAEA').map((d) => d.id)
+  const reports = useQuery({
+    queryKey: [...caeaReportsKey(saleId), caeaIds.join(',')],
+    queryFn: () => fetchCaeaReports(client, caeaIds),
+    enabled: caeaIds.length > 0,
+  })
 
   /** Qué formulario está abierto; la clave se genera al abrirlo para que un reintento no duplique el comprobante. */
   const [open, setOpen] = useState<{ action: EmitRequest['action']; key: string } | null>(null)
@@ -67,8 +79,13 @@ export function BillingSection({
     mutationFn: (request: EmitRequest) => emitFiscalDocument(client, request),
     onSuccess: async (outcome: EmitOutcome, request) => {
       await queryClient.invalidateQueries({ queryKey: documentsKey(saleId) })
+      await queryClient.invalidateQueries({ queryKey: caeaReportsKey(saleId) })
       const what = request.action === 'credit_note' ? 'La nota de crédito' : 'La factura'
-      if (outcome.ok) {
+      if (outcome.ok && outcome.document?.authorization_kind === 'CAEA') {
+        toast.success('La factura salió con CAEA (contingencia). Se informa a ARCA automáticamente.')
+        setOpen(null)
+        setMessage(null)
+      } else if (outcome.ok) {
         toast.success(`${what} quedó autorizada por ARCA.`)
         setOpen(null)
         setMessage(null)
@@ -85,6 +102,10 @@ export function BillingSection({
         setMessage({ tone: 'error', text: `ARCA rechazó ${what.toLowerCase()}. Podés volver a intentarlo.` })
       } else {
         setMessage({ tone: 'error', text: fiscalMessage(outcome.code) })
+        // Un 409 de contingencia puede deberse a que otra caja la activó o la terminó recién.
+        if (outcome.code?.startsWith('CONTINGENCY') || outcome.code?.startsWith('CAEA')) {
+          void queryClient.invalidateQueries({ queryKey: CONTINGENCY_KEY })
+        }
       }
     },
     onError: (e) => setMessage({ tone: 'error', text: toAppError(e).message }),
@@ -119,7 +140,11 @@ export function BillingSection({
   if (settings.data.environment === 'off' && rows.length === 0) return null
 
   const canInvoice = settings.data.environment !== 'off' && saleStatus === 'completed' && !live
-  const canCredit = live?.status === 'authorized' && !credit
+  const inContingency = Boolean(contingency.data)
+  const liveReport = live?.authorization_kind === 'CAEA' ? reports.data?.[live.id] : undefined
+  /** Factura CAEA que ARCA todavía no aceptó: su nota de crédito tiene que esperar (§22.6.2, punto 5). */
+  const caeaNotReported = live?.authorization_kind === 'CAEA' && !(liveReport && ['accepted', 'observed'].includes(liveReport.status))
+  const canCredit = live?.status === 'authorized' && !credit && !inContingency && !caeaNotReported
   const authorized = rows.filter((d) => d.status === 'authorized')
   const shown = authorized.find((d) => d.id === viewId) ?? authorized[authorized.length - 1] ?? null
   const shownInvoice = shown?.kind === 'credit_note' ? rows.find((d) => d.kind === 'invoice' && d.status === 'authorized') : undefined
@@ -171,13 +196,31 @@ export function BillingSection({
               <span>{formatMoney(d.imp_total)}</span>
               {d.status === 'authorized' && d.cae && (
                 <span className={styles.docMeta}>
-                  CAE {d.cae}
+                  {d.authorization_kind === 'CAEA' ? 'CAEA' : 'CAE'} {d.cae}
                   {d.cae_expires_on ? ` · vence ${formatDate(d.cae_expires_on)}` : ''}
+                </span>
+              )}
+              {d.authorization_kind === 'CAEA' && (
+                <span className={styles.caeaReport}>
+                  Emitida en contingencia · {reports.data?.[d.id] ? CAEA_REPORT_LABEL[reports.data[d.id]!.status] : CAEA_REPORT_LABEL.pending}
                 </span>
               )}
             </li>
           ))}
         </ul>
+      )}
+
+      {!open && live?.status === 'authorized' && !credit && (inContingency || caeaNotReported) && (
+        <p className={styles.info} role="status">
+          {inContingency
+            ? 'Durante la contingencia no se emiten notas de crédito.'
+            : 'La nota de crédito de esta factura se puede emitir cuando ARCA acepte el informe de la factura CAEA.'}
+        </p>
+      )}
+      {!open && canInvoice && inContingency && (
+        <p className={styles.info} role="status">
+          Contingencia activa: la factura sale con CAEA, sin esperar a ARCA.
+        </p>
       )}
 
       {!open && (

@@ -35,6 +35,8 @@ export interface Permissions {
   manageUsers: boolean
   /** Alta, edición, límite y bloqueo de clientes; autorizar ventas por encima del límite y anular pagos (§23). */
   manageCustomers: boolean
+  /** Activar y terminar la contingencia CAEA y ver el estado de las quincenas (§22.6, P-76). */
+  manageContingency: boolean
 }
 
 const NONE: Permissions = {
@@ -48,6 +50,7 @@ const NONE: Permissions = {
   configureAlerts: false,
   manageUsers: false,
   manageCustomers: false,
+  manageContingency: false,
 }
 
 export function permissionsFor(role: AppRole | null | undefined, isActive: boolean): Permissions {
@@ -66,5 +69,6 @@ export function permissionsFor(role: AppRole | null | undefined, isActive: boole
     configureAlerts: manager,
     manageUsers: owner,
     manageCustomers: manager,
+    manageContingency: manager,
   }
 }

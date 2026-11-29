@@ -67,6 +67,12 @@ export const BUSINESS_ERROR_MESSAGES: Record<string, string> = {
   PRICE_CHANGE_NOT_FOUND: 'Ese aumento no existe.',
   // Clientes y cuentas corrientes (contrato v0.13.0, §23.5).
   CUSTOMER_NOT_FOUND: 'El cliente no existe o está desactivado.',
+  // Contingencia CAEA (§22.6)
+  CONTINGENCY_ALREADY_ACTIVE: 'La contingencia ya estaba activa.',
+  CONTINGENCY_NOT_ACTIVE: 'No hay ninguna contingencia activa.',
+  CAEA_NOT_AVAILABLE: 'No hay un código CAEA vigente para esta quincena: no se puede activar la contingencia.',
+  CAEA_PTO_VTA_REQUIRED: 'Falta el punto de venta de CAEA en Configuración.',
+  FISCAL_DISABLED: 'La facturación electrónica está desactivada.',
   ACCOUNT_BLOCKED: 'La cuenta corriente de este cliente está bloqueada.',
   CREDIT_LIMIT_EXCEEDED: 'La venta supera el límite de crédito del cliente. Hace falta la autorización del encargado o del dueño.',
   ACCOUNT_PAYMENT_REQUIRED: 'Para fiar, elegí «Cuenta corriente» como medio de pago.',

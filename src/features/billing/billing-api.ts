@@ -8,6 +8,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 export type FiscalEnvironment = 'off' | 'homologacion' | 'produccion'
 export type FiscalStatus = 'pending' | 'authorized' | 'rejected' | 'unknown'
 export type FiscalKind = 'invoice' | 'credit_note'
+export type AuthorizationKind = 'CAE' | 'CAEA'
 
 export interface FiscalSettings {
   id: string
@@ -33,6 +34,8 @@ export interface FiscalDocumentRow {
   pto_vta: number
   cbte_nro: number
   environment: 'homologacion' | 'produccion'
+  /** `CAEA` si salió durante una contingencia (§22.6): `cae` guarda entonces el código CAEA. */
+  authorization_kind: AuthorizationKind
   status: FiscalStatus
   cae: string | null
   cae_expires_on: string | null
@@ -134,7 +137,7 @@ export async function fetchFiscalSettings(client: SupabaseClient): Promise<Fisca
 export const documentsKey = (saleId: string) => ['fiscal-documents', saleId] as const
 
 const DOCUMENT_COLUMNS =
-  'id, sale_id, kind, cbte_tipo, pto_vta, cbte_nro, environment, status, cae, cae_expires_on, imp_total, imp_neto, imp_iva, ' +
+  'id, sale_id, kind, cbte_tipo, pto_vta, cbte_nro, environment, authorization_kind, status, cae, cae_expires_on, imp_total, imp_neto, imp_iva, ' +
   'iva_breakdown, receiver_doc_type, receiver_doc_number, receiver_vat_condition_id, authorized_at, created_at'
 
 /** Comprobantes de una venta, del más viejo al más nuevo. La RLS decide qué se ve (§22.2). */
@@ -147,6 +150,7 @@ export async function fetchSaleDocuments(client: SupabaseClient, saleId: string)
   if (error) return []
   return ((data ?? []) as unknown as FiscalDocumentRow[]).map((d) => ({
     ...d,
+    authorization_kind: d.authorization_kind === 'CAEA' ? 'CAEA' : 'CAE',
     cbte_tipo: Number(d.cbte_tipo),
     pto_vta: Number(d.pto_vta),
     cbte_nro: Number(d.cbte_nro),
@@ -174,7 +178,12 @@ export interface EmitOutcome {
   /** Hay un envío en curso o sin confirmar: volver a consultar en unos segundos. */
   inProgress: boolean
   code: string | null
-  document: { cbte_tipo: number; pto_vta: number; cbte_nro: number; cae: string | null; cae_expires_on: string | null; imp_total: number } | null
+  document: {
+    cbte_tipo: number
+    pto_vta: number
+    cbte_nro: number
+    authorization_kind?: AuthorizationKind
+    cae: string | null; cae_expires_on: string | null; imp_total: number } | null
   /** Pide que lo resuelva una persona (por ejemplo, importes distintos entre Zahuy y ARCA). */
   reconcile: string | null
 }
@@ -231,6 +240,18 @@ export const FISCAL_MESSAGES: Record<string, string> = {
   IDEMPOTENCY_CONFLICT: 'Ese pedido ya se había enviado con otros datos. Recargá la pantalla y revisá los comprobantes.',
   FISCAL_UNSUPPORTED_VAT: 'La venta tiene una alícuota de IVA que no se puede facturar con este sistema.',
   ARCA_ERROR: 'ARCA respondió con un error. Probá de nuevo en unos minutos.',
+  // Contingencia CAEA (§22.6)
+  CONTINGENCY_ACTIVE: 'Hay una contingencia activa: la factura sale con CAEA. Volvé a intentarlo.',
+  CONTINGENCY_NOT_ACTIVE: 'La contingencia ya terminó: volvé a intentarlo para facturar con CAE.',
+  CONTINGENCY_ALREADY_ACTIVE: 'La contingencia ya estaba activa.',
+  CONTINGENCY_CREDIT_NOTE_NOT_ALLOWED:
+    'Durante la contingencia no se emiten notas de crédito. Esperá a que ARCA vuelva y se termine la contingencia.',
+  CAEA_NOT_AVAILABLE: 'No hay un código CAEA vigente para esta quincena: no se puede facturar en contingencia. Avisá al administrador.',
+  CAEA_PTO_VTA_REQUIRED: 'Falta el punto de venta de CAEA en Configuración.',
+  CAEA_SERIES_BLOCKED: 'ARCA rechazó una factura CAEA anterior y la serie quedó frenada. Avisá al administrador.',
+  CAEA_REPORT_PENDING:
+    'Esta factura salió con CAEA y ARCA todavía no la aceptó: la nota de crédito se puede emitir cuando esté informada.',
+  REASON_REQUIRED: 'Escribí el motivo (hasta 200 caracteres).',
 }
 
 export const fiscalMessage = (code: string | null) =>
@@ -359,8 +380,135 @@ export function arcaQrUrl(doc: FiscalDocumentRow, issuerTaxId: string | null): s
     ctz: 1,
     tipoDocRec: doc.receiver_doc_type,
     nroDocRec: Number(doc.receiver_doc_number),
-    tipoCodAut: 'E',
+    // E = CAE; A = CAEA (contingencia).
+    tipoCodAut: doc.authorization_kind === 'CAEA' ? 'A' : 'E',
     codAut: Number(doc.cae),
   }
   return `https://www.afip.gob.ar/fe/qr/?p=${encodeURIComponent(btoa(JSON.stringify(payload)))}`
+}
+
+// ---------------------------------------------------------------------------
+// Contingencia con CAEA (§22.6): activar y terminar (encargado, dueño y programador), estado de la quincena e
+// informe a ARCA de cada factura CAEA. Si la base todavía no tiene estas tablas, todo devuelve vacío.
+// ---------------------------------------------------------------------------
+
+export const CONTINGENCY_KEY = ['fiscal-contingency'] as const
+export const CAEA_STATUS_KEY = ['caea-status'] as const
+export const caeaReportsKey = (saleId: string) => ['caea-reports', saleId] as const
+
+export interface FiscalContingency {
+  id: string
+  environment: 'homologacion' | 'produccion'
+  reason: string
+  started_at: string
+}
+
+/** La contingencia abierta, o null si no hay (o si la base no tiene la tabla). */
+export async function fetchActiveContingency(client: SupabaseClient): Promise<FiscalContingency | null> {
+  const { data, error } = await client
+    .from('fiscal_contingencies')
+    .select('id, environment, reason, started_at')
+    .is('ended_at', null)
+    .order('started_at', { ascending: false })
+    .limit(1)
+  if (error) return null
+  return ((data ?? []) as unknown as FiscalContingency[])[0] ?? null
+}
+
+/** Mismas reglas que `start_fiscal_contingency`: motivo de 1 a 200 caracteres. */
+export function contingencyReasonError(reason: string): string | null {
+  const r = reason.trim()
+  if (r.length === 0) return 'Escribí el motivo: por ejemplo, «ARCA no responde».'
+  if (r.length > 200) return 'Hasta 200 caracteres.'
+  return null
+}
+
+export async function startContingency(client: SupabaseClient, reason: string): Promise<void> {
+  const { error } = await client.rpc('start_fiscal_contingency', { p_reason: reason.trim() })
+  if (error) throw error
+}
+
+export async function endContingency(client: SupabaseClient): Promise<void> {
+  const { error } = await client.rpc('end_fiscal_contingency')
+  if (error) throw error
+}
+
+export interface CaeaStatusRow {
+  caea_id: string
+  environment: string
+  /** AAAAMM */
+  period: number
+  fortnight: number
+  code: string
+  valid_from: string
+  valid_to: string
+  report_deadline: string
+  documents: number
+  pending_reports: number
+  rejected_documents: number
+  no_movement_reported_at: string | null
+}
+
+const CAEA_STATUS_COLUMNS =
+  'caea_id, environment, period, fortnight, code, valid_from, valid_to, report_deadline, documents, pending_reports, ' +
+  'rejected_documents, no_movement_reported_at'
+
+/**
+ * Últimas quincenas con código (la más nueva primero). Solo encargado, dueño y programador las ven.
+ * null si la base todavía no tiene la contingencia (migración de §22.6 sin aplicar).
+ */
+export async function fetchCaeaStatus(client: SupabaseClient): Promise<CaeaStatusRow[] | null> {
+  const { data, error } = await client
+    .from('v_arca_caea_status')
+    .select(CAEA_STATUS_COLUMNS)
+    .order('period', { ascending: false })
+    .order('fortnight', { ascending: false })
+    .limit(4)
+  if (error) return null
+  return ((data ?? []) as unknown as CaeaStatusRow[]).map((r) => ({
+    ...r,
+    period: Number(r.period),
+    fortnight: Number(r.fortnight),
+    documents: Number(r.documents ?? 0),
+    pending_reports: Number(r.pending_reports ?? 0),
+    rejected_documents: Number(r.rejected_documents ?? 0),
+  }))
+}
+
+/** «1.ª quincena de noviembre de 2026». */
+export function fortnightLabel(period: number, fortnight: number): string {
+  const year = Math.floor(period / 100)
+  const month = new Intl.DateTimeFormat('es-AR', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(year, (period % 100) - 1, 1)))
+  return `${fortnight === 1 ? '1.ª' : '2.ª'} quincena de ${month} de ${year}`
+}
+
+export type CaeaReportStatus = 'pending' | 'unknown' | 'accepted' | 'observed' | 'rejected'
+
+export interface CaeaReportRow {
+  document_id: string
+  status: CaeaReportStatus
+  reported_at: string | null
+  created_at: string
+}
+
+export const CAEA_REPORT_LABEL: Record<CaeaReportStatus, string> = {
+  pending: 'Pendiente de informar a ARCA',
+  unknown: 'Informe enviado, sin respuesta de ARCA',
+  accepted: 'Informada a ARCA',
+  observed: 'Informada a ARCA, con observaciones',
+  rejected: 'ARCA rechazó el informe: avisá al administrador',
+}
+
+/** Último informe de cada comprobante CAEA, por `document_id`. La RLS deja ver los de los comprobantes visibles. */
+export async function fetchCaeaReports(client: SupabaseClient, documentIds: string[]): Promise<Record<string, CaeaReportRow>> {
+  if (documentIds.length === 0) return {}
+  const { data, error } = await client
+    .from('arca_caea_reports')
+    .select('document_id, status, reported_at, created_at')
+    .in('document_id', documentIds)
+    .order('created_at', { ascending: true })
+  if (error) return {}
+  const latest: Record<string, CaeaReportRow> = {}
+  for (const r of (data ?? []) as unknown as CaeaReportRow[]) latest[r.document_id] = r
+  return latest
 }

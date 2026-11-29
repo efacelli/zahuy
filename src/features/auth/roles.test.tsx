@@ -17,6 +17,7 @@ describe('permissionsFor (contrato v0.4.0 §9)', () => {
       configureAlerts: false,
       manageUsers: false,
       manageCustomers: false,
+      manageContingency: false,
     })
   })
 

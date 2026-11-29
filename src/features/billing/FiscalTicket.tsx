@@ -74,6 +74,7 @@ export function FiscalTicket({
   const adjustment = Math.round((doc.imp_total - itemsTotal) * 100) / 100
   const isA = doc.cbte_tipo === 1 || doc.cbte_tipo === 3
   const isTest = doc.environment !== 'produccion'
+  const authCode = doc.authorization_kind === 'CAEA' ? 'CAEA' : 'CAE'
 
   return (
     <div className={posStyles.ticket} data-print="ticket" data-paper={paper} aria-label="Comprobante fiscal">
@@ -171,9 +172,10 @@ export function FiscalTicket({
         </tfoot>
       </table>
       <p className={styles.fiscalCae}>
-        CAE n.º {doc.cae ?? '—'}
+        {/* Con CAEA va impreso el número del código (P-79); el QR lleva tipoCodAut = A. */}
+        {authCode} n.º {doc.cae ?? '—'}
         <br />
-        Vencimiento del CAE {doc.cae_expires_on ? formatDate(doc.cae_expires_on) : '—'}
+        Vencimiento del {authCode} {doc.cae_expires_on ? formatDate(doc.cae_expires_on) : '—'}
       </p>
       {qrUrl && <QrCode text={qrUrl} />}
     </div>
