@@ -1120,7 +1120,7 @@ volver a registrar la concordancia.
 | 0.13.1 | 2026-11-25 | §23.3, correcciones de la revisión de §23 (`20261125100000_customer_accounts_fixes.sql`): el reintento de `register_account_sale` devuelve la venta aunque el cliente se haya desactivado; `void_customer_payment` bloquea al cliente antes de anular. Sin cambios de nombres, tipos ni códigos de error |
 | 0.14.0 | 2026-11-28 | **Propuesta** del backend (§22.6): contingencia con CAEA. Activación manual, emisión en un punto de venta propio, informe a ARCA y «sin movimiento»; tablas nuevas `fiscal_contingencies`, `arca_caea`, `arca_caea_reports`, `arca_caea_no_movement`, RPC, vista y códigos de error; preguntas P-76 a P-79. Sin implementar: no cambia la base ni las pantallas |
 | 0.14.1 | 2026-11-29 | §22.6, base de datos de la contingencia CAEA (`20261129100000_fiscal_caea.sql`): cuatro tablas, vista `v_arca_caea_status`, RPC `start_fiscal_contingency` y `end_fiscal_contingency`, funciones `fiscal_caea_*`; códigos nuevos `CONTINGENCY_ACTIVE`, `CAEA_SERIES_BLOCKED`, `CAEA_PERIOD_OPEN`, `CAEA_HAS_DOCUMENTS`; la activación exige un código vigente; respuestas del contador y del dueño (P-76 a P-79). Función y pantallas pendientes |
-| 0.14.2 | 2026-11-29 | §22.6, funciones de la contingencia CAEA: `arca-emitir` factura con CAEA durante la contingencia; función nueva `arca-caea` y su cron (informar, «sin movimiento», pedir el código); un CAE nunca enviado se descarta (`NOT_SENT`) antes de emitir con CAEA. Sin cambios en la base. Sin desplegar; sin probar contra ARCA; pantallas pendientes |
+| 0.14.2 | 2026-11-29 | §22.6, funciones de la contingencia CAEA: `arca-emitir` factura con CAEA durante la contingencia; función nueva `arca-caea` y su cron (informar, «sin movimiento», pedir el código); un CAE nunca enviado se descarta (`NOT_SENT`) antes de emitir con CAEA. Sin cambios en la base. Sin desplegar; sin probar contra ARCA; pantallas pendientes. Confirmado el plazo de 8 días corridos para informar (P-77) |
 
 ---
 
@@ -2495,9 +2495,8 @@ fechas fuera de vigencia; nota de crédito durante la contingencia; rechazo que 
 `anon`; comprobantes existentes intactos tras la migración. En homologación: pedir, consultar, informar, «sin
 movimiento» y reintento sin duplicar. Producción: solo con orden expresa y backup verificado.
 
-**Sin confirmar:** que homologación permita probar con un punto de venta CAEA; el plazo para informar (el
-contador indicó 30 días y la RG 5782 dice 8, P-77): se toma el de 8 y el sistema guarda la fecha tope que
-devuelva ARCA.
+El plazo para informar es de **8 días corridos** (P-77, confirmado); el sistema guarda la fecha tope que devuelva
+ARCA. **Sin confirmar:** que homologación permita probar con un punto de venta CAEA.
 
 ### 22.7 Preguntas abiertas (dependen del contador salvo aviso)
 
@@ -2516,7 +2515,7 @@ devuelva ARCA.
 | P-74 | ¿Hay productos con IVA distinto de 21 % o 10,5 %? | No | **Confirmada (respuesta recibida el 2026-11-17):** todos tienen 21 % o 10,5 % |
 | P-75 | ¿Hay algo que revisar antes de emitir en producción? | Revisión del contador y un puesto piloto | **Respondida (respuesta recibida el 2026-11-17):** no hay nada pendiente del titular que pueda trabar o limitar la emisión y el punto de venta está bien habilitado. Sobre la caja piloto, **al contador le da lo mismo empezar con una o con las dos cajas**: no hay inconveniente |
 | P-76 | ¿Quién activa la contingencia? | A mano: encargado, dueño o programador | **Decidida por el dueño (2026-11-29)** |
-| P-77 | ¿Qué declaración jurada acompaña el uso de CAEA (F.2051), quién la presenta y cuándo? ¿Tener el punto de venta ya obliga a algo antes de pedir el primer código? | El CAEA no tiene una presentación propia en la F.2051 (la declaración mensual de IVA, que presenta el contribuyente, normalmente por su contador). Los códigos usados **y los no usados** se informan por el régimen de CAEA. Dar de alta el punto de venta no obliga por sí solo | **Respondida (contador, 2026-11-29), salvo el plazo:** indicó 30 días corridos desde el cierre de la quincena y la RG 5782/2025 (art. 6) dice **8**. Se usa 8 hasta que lo confirme |
+| P-77 | ¿Qué declaración jurada acompaña el uso de CAEA (F.2051), quién la presenta y cuándo? ¿Tener el punto de venta ya obliga a algo antes de pedir el primer código? | El CAEA no tiene una presentación propia en la F.2051 (la declaración mensual de IVA, que presenta el contribuyente, normalmente por su contador). Los códigos usados **y los no usados** se informan por el régimen de CAEA. Dar de alta el punto de venta no obliga por sí solo | **Respondida (2026-11-29).** Plazo para informar: **8 días corridos** desde el cierre de la quincena (RG 5782/2025, art. 6), confirmado por el dueño; reemplaza los 30 días indicados antes |
 | P-78 | ¿Cómo se anula una factura emitida con CAEA? | Nota de crédito vinculada a la factura e informada a ARCA, sin borrar la original; con CAE, después de informada (§22.6.2, punto 5) | **Respondida (contador, 2026-11-29)** que se anula con nota de crédito; no mencionó el punto de venta: probar en homologación |
 | P-79 | ¿El comprobante CAEA debe imprimir además el vencimiento u otra leyenda? | Imprimir el **número** de CAEA además de los datos habituales; no alcanza con decir que es un comprobante CAEA | **Respondida (contador, 2026-11-29)**; no mencionó el vencimiento |
 
