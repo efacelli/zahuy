@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Versión | 0.14.0 (propuesta: §22.6 contingencia con CAEA, sin implementar; §23 clientes y cuentas corrientes, implementada, con dos correcciones; §22 facturación electrónica ARCA; §21 PLU de balanza en productos, aprobada para implementar; §20 importe manual para productos de balanza y líneas libres, aprobada para implementar; convención de ruta de imágenes de productos, §5.5; propuesta: §18 datos del comercio para el ticket y §19 historial de precios y aumentos masivos; §17 ranking de productos vendidos, aprobada para implementar; rol Programador; ventas y caja §15 implementada en #65; descuentos y métricas §16 aprobada para implementar) |
+| Versión | 0.14.1 (§22.6 contingencia con CAEA: base de datos implementada, función y pantallas pendientes; §23 clientes y cuentas corrientes, implementada, con dos correcciones; §22 facturación electrónica ARCA; §21 PLU de balanza en productos, aprobada para implementar; §20 importe manual para productos de balanza y líneas libres, aprobada para implementar; convención de ruta de imágenes de productos, §5.5; propuesta: §18 datos del comercio para el ticket y §19 historial de precios y aumentos masivos; §17 ranking de productos vendidos, aprobada para implementar; rol Programador; ventas y caja §15 implementada en #65; descuentos y métricas §16 aprobada para implementar) |
 | Estado | **VIGENTE — EL BACKEND CONCUERDA CON OBSERVACIONES (v0.5.2, §14)** |
 | Alcance | Productos, lotes, vencimientos, stock y movimientos; ventas y caja (§15); descuentos por cantidad y métricas de ventas (§16); ranking de productos vendidos (§17); datos del comercio y aumentos de precios (§18 y §19, propuesta) |
 | Fuentes | `CLAUDE.md`, skills `supabase-database`, `inventory-domain`, `security-rls`, `testing-migrations`, `docs/RELEVAMIENTO_RESPUESTAS.md` |
@@ -1119,6 +1119,7 @@ volver a registrar la concordancia.
 | 0.13.0 | 2026-11-24 | §23: clientes y cuentas corrientes (`customers`, `customer_account_charges`, `customer_payments`, medio de pago `account`, `register_account_sale`, `register_customer_payment`, `void_customer_payment`, `authorize_customer_over_limit`, `v_customer_balances`, `v_customer_account_movements`); el arqueo suma el efectivo cobrado de cuentas. Reglas decididas por `efacelli` |
 | 0.13.1 | 2026-11-25 | §23.3, correcciones de la revisión de §23 (`20261125100000_customer_accounts_fixes.sql`): el reintento de `register_account_sale` devuelve la venta aunque el cliente se haya desactivado; `void_customer_payment` bloquea al cliente antes de anular. Sin cambios de nombres, tipos ni códigos de error |
 | 0.14.0 | 2026-11-28 | **Propuesta** del backend (§22.6): contingencia con CAEA. Activación manual, emisión en un punto de venta propio, informe a ARCA y «sin movimiento»; tablas nuevas `fiscal_contingencies`, `arca_caea`, `arca_caea_reports`, `arca_caea_no_movement`, RPC, vista y códigos de error; preguntas P-76 a P-79. Sin implementar: no cambia la base ni las pantallas |
+| 0.14.1 | 2026-11-29 | §22.6, base de datos de la contingencia CAEA (`20261129100000_fiscal_caea.sql`): cuatro tablas, vista `v_arca_caea_status`, RPC `start_fiscal_contingency` y `end_fiscal_contingency`, funciones `fiscal_caea_*`; códigos nuevos `CONTINGENCY_ACTIVE`, `CAEA_SERIES_BLOCKED`, `CAEA_PERIOD_OPEN`, `CAEA_HAS_DOCUMENTS`; la activación exige un código vigente; respuestas del contador y del dueño (P-76 a P-79). Función y pantallas pendientes |
 
 ---
 
@@ -2378,10 +2379,12 @@ Una venta con comprobante `authorized` **no se puede anular a secas**: `void_sal
 `FISCAL_DOCUMENT_EXISTS` y la corrección es una nota de crédito (`kind = credit_note`,
 asociada al comprobante original). Mientras no se decida (P-67) no se cambia `void_sale`.
 
-### 22.6 Contingencia con CAEA (v0.14.0: propuesta, sin implementar)
+### 22.6 Contingencia con CAEA (v0.14.1: base implementada; función y pantallas pendientes)
 
-El dueño informa que **el contador quiere CAEA** (2026-11-28). Nada de esto existe todavía en la base, en la
-función ni en las pantallas.
+El dueño informa que **el contador quiere CAEA** (2026-11-28); `efacelli` aprobó la propuesta (PR #122,
+2026-11-29). La **base de datos** está implementada (migración `20261129100000_fiscal_caea.sql`, prueba
+`29_fiscal_caea`). La función (`arca-emitir`, tarea diaria) y las pantallas **todavía no existen**: no se puede
+facturar con CAEA. El punto de venta CAEA ya está dado de alta en ARCA.
 
 #### 22.6.1 Reglas de ARCA
 
@@ -2410,7 +2413,8 @@ del 2026-09-01) y especificación del QR.
 #### 22.6.2 Comportamiento propuesto
 
 1. **Activación manual** (P-76): encargado, dueño o programador activa la contingencia con un motivo y la
-   desactiva cuando ARCA vuelve. Nunca se activa sola.
+   desactiva cuando ARCA vuelve. Nunca se activa sola. Solo se activa con un código vigente cargado
+   (`CAEA_NOT_AVAILABLE`): durante la contingencia tampoco se emite nada con CAE (`CONTINGENCY_ACTIVE`).
 2. **Con la contingencia activa**, `arca-emitir` factura en el punto de venta CAEA **sin llamar a ARCA**: reserva
    el número en la base bajo bloqueo (sirve para las dos cajas) y el comprobante nace y queda autorizado en la
    misma operación. Factura A o B sale de la tabla fija que ya usa la función (P-65); la identificación desde el
@@ -2456,8 +2460,17 @@ Los usuarios autenticados solo leen: contingencias, todos los usuarios activos (
   `end_fiscal_contingency() → fiscal_contingencies`. Terminar la contingencia no borra pendientes.
 - Vista `v_arca_caea_status` (`security_invoker`): quincena, código, vigencia, fecha tope, cantidad de informes
   pendientes y rechazados, y sin movimiento informado. El porcentaje mensual se define al implementar.
-- Códigos nuevos: `CONTINGENCY_ALREADY_ACTIVE`, `CONTINGENCY_NOT_ACTIVE`, `CAEA_NOT_AVAILABLE`,
-  `CAEA_PTO_VTA_REQUIRED`, `CONTINGENCY_CREDIT_NOTE_NOT_ALLOWED`, `CAEA_REPORT_PENDING`.
+  Columnas: `caea_id`, `environment`, `period`, `fortnight`, `code`, `valid_from`, `valid_to`, `report_deadline`,
+  `documents`, `pending_reports`, `rejected_documents`, `no_movement_reported_at`.
+- Funciones solo para `service_role`: `fiscal_caea_save` (guarda el código; repetir el mismo no duplica),
+  `fiscal_caea_emit` (factura CAEA: numera, autoriza y crea el informe pendiente; si la venta ya tiene un
+  comprobante vivo lo devuelve), `fiscal_caea_report_claim` (reserva el envío, en orden de número),
+  `fiscal_caea_report_finish`, `fiscal_caea_report_retry` (tras un rechazo, a pedido de una persona) y
+  `fiscal_caea_no_movement_save` (solo con la quincena terminada y sin comprobantes).
+- `fiscal_begin` no cambia de firma ni de resultado; durante la contingencia un comprobante nuevo con CAE falla.
+- Códigos nuevos: `CONTINGENCY_ALREADY_ACTIVE`, `CONTINGENCY_NOT_ACTIVE`, `CONTINGENCY_ACTIVE`,
+  `CAEA_NOT_AVAILABLE`, `CAEA_PTO_VTA_REQUIRED`, `CONTINGENCY_CREDIT_NOTE_NOT_ALLOWED`, `CAEA_REPORT_PENDING`,
+  `CAEA_SERIES_BLOCKED`, `CAEA_PERIOD_OPEN`, `CAEA_HAS_DOCUMENTS`. Se reusan `NOT_AUTHORIZED` y `REASON_REQUIRED`.
 
 #### 22.6.4 Pantallas (`efacelli`)
 
@@ -2471,8 +2484,9 @@ fechas fuera de vigencia; nota de crédito durante la contingencia; rechazo que 
 `anon`; comprobantes existentes intactos tras la migración. En homologación: pedir, consultar, informar, «sin
 movimiento» y reintento sin duplicar. Producción: solo con orden expresa y backup verificado.
 
-**Sin confirmar:** que homologación permita probar con un punto de venta CAEA; si además del código hay que
-imprimir su vencimiento (P-79); la declaración jurada (P-77).
+**Sin confirmar:** que homologación permita probar con un punto de venta CAEA; el plazo para informar (el
+contador indicó 30 días y la RG 5782 dice 8, P-77): se toma el de 8 y el sistema guarda la fecha tope que
+devuelva ARCA.
 
 ### 22.7 Preguntas abiertas (dependen del contador salvo aviso)
 
@@ -2490,10 +2504,10 @@ imprimir su vencimiento (P-79); la declaración jurada (P-77).
 | P-73 | ¿El domicilio del punto de venta es el del local? | Sí | **Confirmada (respuesta recibida el 2026-11-17):** es el mismo domicilio |
 | P-74 | ¿Hay productos con IVA distinto de 21 % o 10,5 %? | No | **Confirmada (respuesta recibida el 2026-11-17):** todos tienen 21 % o 10,5 % |
 | P-75 | ¿Hay algo que revisar antes de emitir en producción? | Revisión del contador y un puesto piloto | **Respondida (respuesta recibida el 2026-11-17):** no hay nada pendiente del titular que pueda trabar o limitar la emisión y el punto de venta está bien habilitado. Sobre la caja piloto, **al contador le da lo mismo empezar con una o con las dos cajas**: no hay inconveniente |
-| P-76 | ¿Quién activa la contingencia? | A mano: encargado, dueño o programador | Abierta (dueño) |
-| P-77 | ¿Qué declaración jurada acompaña el uso de CAEA (F.2051), quién la presenta y cuándo? ¿Tener el punto de venta ya obliga a algo antes de pedir el primer código? | La presenta el contador | Abierta (contador) |
-| P-78 | ¿Cómo se anula una factura emitida con CAEA? | Nota de crédito con CAE, después de informada la factura (§22.6.2, punto 5) | Abierta (contador) |
-| P-79 | ¿El comprobante CAEA debe imprimir además el vencimiento u otra leyenda? | Solo «CAEA N°» y el código | Abierta (contador) |
+| P-76 | ¿Quién activa la contingencia? | A mano: encargado, dueño o programador | **Decidida por el dueño (2026-11-29)** |
+| P-77 | ¿Qué declaración jurada acompaña el uso de CAEA (F.2051), quién la presenta y cuándo? ¿Tener el punto de venta ya obliga a algo antes de pedir el primer código? | El CAEA no tiene una presentación propia en la F.2051 (la declaración mensual de IVA, que presenta el contribuyente, normalmente por su contador). Los códigos usados **y los no usados** se informan por el régimen de CAEA. Dar de alta el punto de venta no obliga por sí solo | **Respondida (contador, 2026-11-29), salvo el plazo:** indicó 30 días corridos desde el cierre de la quincena y la RG 5782/2025 (art. 6) dice **8**. Se usa 8 hasta que lo confirme |
+| P-78 | ¿Cómo se anula una factura emitida con CAEA? | Nota de crédito vinculada a la factura e informada a ARCA, sin borrar la original; con CAE, después de informada (§22.6.2, punto 5) | **Respondida (contador, 2026-11-29)** que se anula con nota de crédito; no mencionó el punto de venta: probar en homologación |
+| P-79 | ¿El comprobante CAEA debe imprimir además el vencimiento u otra leyenda? | Imprimir el **número** de CAEA además de los datos habituales; no alcanza con decir que es un comprobante CAEA | **Respondida (contador, 2026-11-29)**; no mencionó el vencimiento |
 
 ### 22.8 Pruebas que se exigirán
 

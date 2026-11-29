@@ -87,7 +87,12 @@ insert into t_expected values
   ('fiscal_documents', false, false, false),
   ('customers', true, true, false),
   ('customer_account_charges', false, false, false),
-  ('customer_payments', false, false, false);
+  ('customer_payments', false, false, false),
+  -- Contingencia CAEA (v0.14): se escribe solo por RPC y por la función (service_role).
+  ('fiscal_contingencies', false, false, false),
+  ('arca_caea', false, false, false),
+  ('arca_caea_reports', false, false, false),
+  ('arca_caea_no_movement', false, false, false);
 
 select is(
   (select count(*)::int from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
@@ -173,7 +178,10 @@ select is(
         + (select count(*) from public.fiscal_settings) + (select count(*) from public.fiscal_documents)
         + (select count(*) from public.customers) + (select count(*) from public.customer_payments)
         + (select count(*) from public.customer_account_charges) + (select count(*) from public.v_customer_balances)
-        + (select count(*) from public.v_customer_account_movements))::int,
+        + (select count(*) from public.v_customer_account_movements)
+        + (select count(*) from public.fiscal_contingencies) + (select count(*) from public.arca_caea)
+        + (select count(*) from public.arca_caea_reports) + (select count(*) from public.arca_caea_no_movement)
+        + (select count(*) from public.v_arca_caea_status))::int,
   0, 'inactivo: no lee ninguna otra tabla ni vista (aunque su rol sea admin)'
 );
 select throws_ok(
