@@ -1,0 +1,36 @@
+# Contingencia CAEA (contrato §22.6): una vez por día llama a la Edge Function `arca-caea`, que informa a ARCA lo
+# emitido, informa "sin movimiento" y pide el código de la quincena. 9:30 UTC = 6:30 de Argentina. También se puede
+# correr a mano (Actions → "Run workflow"), por ejemplo al terminar una contingencia.
+# La URL y el token están en los secretos del repositorio, nunca en este archivo. Sin ellos no hace nada.
+# El registro es público: la función devuelve solo códigos y cantidades.
+name: CAEA ARCA
+
+on:
+  schedule:
+    - cron: '30 9 * * *'
+  workflow_dispatch: {}
+
+permissions: {}
+
+concurrency:
+  group: arca-caea
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Llamar a arca-caea
+        env:
+          CAEA_URL: ${{ secrets.CAEA_URL }}
+          CAEA_CRON_TOKEN: ${{ secrets.CAEA_CRON_TOKEN }}
+        run: |
+          if [ -z "$CAEA_URL" ] || [ -z "$CAEA_CRON_TOKEN" ]; then
+            echo "::notice::CAEA sin configurar: faltan los secretos CAEA_URL o CAEA_CRON_TOKEN"; exit 0
+          fi
+          status=$(curl -sS --max-time 480 -o /tmp/out.json -w '%{http_code}' -X POST "$CAEA_URL" \
+            -H "x-caea-token: $CAEA_CRON_TOKEN" -H 'Content-Type: application/json' -d '{}')
+          cat /tmp/out.json; echo
+          # Cualquier cosa distinta de 200 deja el trabajo en rojo para que alguien lo mire.
+          [ "$status" = "200" ]

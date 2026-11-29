@@ -13,6 +13,8 @@
 //    (FECompConsultar) pasado un tiempo prudente. Un rechazo solo se registra si ARCA lo dijo o si
 //    ARCA confirmó que ese número no existe.
 //  - Nunca se guarda ni se devuelve el token, la firma, el certificado ni la clave.
+//  - Con la contingencia CAEA activa (§22.6) una factura se emite sin hablar con ARCA (fiscal_caea_emit) y no hay
+//    notas de crédito. Una venta con un comprobante CAE sin confirmar no se factura con CAEA: primero se concilia.
 import {
   ARCA_COMPROBANTE_NO_EXISTE,
   ArcaError,
@@ -43,6 +45,8 @@ export type FiscalDocument = {
   pto_vta: number
   cbte_nro: number | string
   environment: string
+  /** `CAE` o `CAEA` (contingencia). */
+  authorization_kind: string
   status: 'pending' | 'authorized' | 'rejected' | 'unknown'
   cae: string | null
   cae_expires_on: string | null
@@ -67,6 +71,10 @@ export interface EmitDeps {
   chargedAmount(saleId: string): Promise<number>
   /** La factura autorizada de la venta (para emitir su nota de crédito), o null si no la tiene. */
   findInvoice(saleId: string): Promise<FiscalDocument | null>
+  /** Si hay una contingencia CAEA abierta en ese ambiente. */
+  contingencyActive(environment: string): Promise<boolean>
+  /** Si la venta ya tiene una nota de crédito viva (pendiente, sin confirmar o autorizada). */
+  hasLiveCreditNote(saleId: string): Promise<boolean>
   rpc<T>(name: string, args: Record<string, unknown>): Promise<T>
   /** Ambiente que sirve esta instancia de la función. */
   environment: ArcaEnvironment
@@ -113,6 +121,7 @@ export type EmitResult = {
     pto_vta: number
     cbte_nro: number
     environment: string
+    authorization_kind: string
     cae: string | null
     cae_expires_on: string | null
     imp_total: number
@@ -161,7 +170,7 @@ export function resolveReceiver(input: EmitInput['receiver']): { receiver: Recei
 // Ticket de acceso (WSAA), guardado en la base
 // ---------------------------------------------------------------------------
 
-async function getTicket(deps: EmitDeps, environment: string): Promise<TicketDeAcceso> {
+export async function getTicket(deps: Pick<EmitDeps, 'rpc'> & { arca: Pick<EmitDeps['arca'], 'login'> }, environment: string): Promise<TicketDeAcceso> {
   const rows = await deps.rpc<{ token: string; sign: string; expiration_time: string }[]>('fiscal_ticket_get', {
     p_environment: environment,
     p_service: 'wsfe',
@@ -204,6 +213,7 @@ function toResult(doc: FiscalDocument, inProgress: boolean, extra: { reconcile?:
       pto_vta: Number(doc.pto_vta),
       cbte_nro: Number(doc.cbte_nro),
       environment: doc.environment,
+      authorization_kind: doc.authorization_kind,
       cae: doc.cae,
       cae_expires_on: doc.cae_expires_on,
       imp_total: Number(doc.imp_total),
@@ -366,6 +376,10 @@ export async function emitCreditNote(deps: EmitDeps, input: Omit<EmitInput, 'rec
     docNumber: original.receiver_doc_number,
     vatConditionId: Number(original.receiver_vat_condition_id),
   }
+  // Durante la contingencia solo se puede retomar una nota de crédito que ya existía.
+  if ((await deps.contingencyActive(settings.environment)) && !(await deps.hasLiveCreditNote(input.saleId))) {
+    throw new ArcaError('CONTINGENCY_CREDIT_NOTE_NOT_ALLOWED', 'No se emiten notas de crédito durante la contingencia')
+  }
   const asoc = [{ tipo: Number(original.cbte_tipo), ptoVta: Number(original.pto_vta), nro: Number(original.cbte_nro) }]
   return await run(deps, settings, input, {
     kind: 'credit_note',
@@ -383,7 +397,51 @@ export async function emitInvoice(deps: EmitDeps, input: EmitInput): Promise<Emi
   if (charged >= UMBRAL_IDENTIFICACION && receiver.docType === DOC_TIPO.SIN_IDENTIFICAR) {
     throw new ArcaError('IDENTIFICATION_REQUIRED', 'Desde $10.000.000 hay que identificar al comprador')
   }
+  if (await deps.contingencyActive(settings.environment)) {
+    return await emitWithCaea(deps, settings.environment, input, receiver, cbteTipo)
+  }
   return await run(deps, settings, input, { kind: 'invoice', cbteTipo, receiver, originalId: null })
+}
+
+/** Factura con CAEA: la base numera y autoriza en una sola operación; no se llama a ARCA. */
+async function emitWithCaea(
+  deps: EmitDeps,
+  environment: string,
+  input: EmitInput,
+  receiver: Receiver,
+  cbteTipo: number,
+): Promise<EmitResult> {
+  const emit = () =>
+    deps.rpc<FiscalDocument>('fiscal_caea_emit', {
+      p_idempotency_key: input.idempotencyKey,
+      p_sale_id: input.saleId,
+      p_cbte_tipo: cbteTipo,
+      p_created_by: input.createdBy,
+      p_receiver_doc_type: receiver.docType,
+      p_receiver_doc_number: receiver.docNumber,
+      p_receiver_vat_condition_id: receiver.vatConditionId,
+    })
+  const doc = await emit()
+  if (doc.status === 'authorized' || doc.status === 'rejected') return toResult(doc, false)
+
+  // La venta tenía un comprobante CAE sin cerrar.
+  if (doc.status === 'pending' && doc.sent_at === null) {
+    // Nunca se envió: se reserva (así nadie lo manda), se descarta y recién entonces se emite con CAEA.
+    const claimed = await deps.rpc<boolean>('fiscal_claim', { p_document_id: doc.id })
+    if (claimed !== true) return toResult(doc, true)
+    await finish(deps, doc, 'rejected', {
+      observations: [{ code: 'NOT_SENT', msg: 'No se llegó a enviar a ARCA; descartado por la contingencia' }],
+    })
+    return toResult(await emit(), false)
+  }
+  // Ya se envió: solo ARCA puede decir qué pasó. Si no contesta, sigue sin confirmar.
+  try {
+    const ticket = await getTicket(deps, environment)
+    return await reconcile(deps, doc, ticket)
+  } catch (error) {
+    if (error instanceof Error && error.name === 'RpcError') throw error
+    return toResult(doc, true, { reconcile: 'CONSULT_FAILED' })
+  }
 }
 
 async function run(
