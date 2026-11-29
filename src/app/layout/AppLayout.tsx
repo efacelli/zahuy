@@ -5,6 +5,7 @@ import { Icon } from '../../components/ui/Icon'
 import { LoadingState } from '../../components/ui/States'
 import { UserMenu } from '../../features/auth/UserMenu'
 import { BarcodeScanListener } from '../../features/barcode/BarcodeScanListener'
+import { ContingencyBanner } from '../../features/billing/ContingencyBanner'
 import { NAV_ITEMS } from '../navigation'
 import { Sidebar } from './Sidebar'
 import styles from './AppLayout.module.css'
@@ -57,6 +58,7 @@ export function AppLayout() {
           <span className={styles.section}>{current?.label ?? 'Zahuy'}</span>
           <UserMenu />
         </header>
+        <ContingencyBanner />
         <main id="main" className={styles.content} tabIndex={-1}>
           <Suspense fallback={<LoadingState label="Cargando pantalla…" />}>
             <Outlet />

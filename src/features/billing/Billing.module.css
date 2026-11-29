@@ -119,3 +119,70 @@
   margin-top: var(--space-3);
   font-size: var(--text-sm);
 }
+
+/* Contingencia CAEA (§22.6.4) */
+.contingency {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 2px solid var(--color-warning);
+  background: var(--color-warning-soft);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+}
+
+.contingency p {
+  flex: 1 1 20rem;
+  margin: 0;
+}
+
+.contingency > svg {
+  color: var(--color-warning);
+  flex-shrink: 0;
+}
+
+.contingencyMeta {
+  color: var(--color-text-muted);
+}
+
+.caeaTable {
+  width: 100%;
+  margin-top: var(--space-3);
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.caeaTable caption {
+  margin-bottom: var(--space-2);
+  font-weight: 600;
+  text-align: left;
+}
+
+.caeaTable th,
+.caeaTable td {
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.caeaTable .test {
+  margin-left: var(--space-2);
+}
+
+.stateWarn {
+  color: var(--color-warning);
+  font-weight: 600;
+}
+
+.stateDanger {
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+.caeaReport {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}

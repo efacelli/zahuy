@@ -1,5 +1,6 @@
 import { PageHeader } from '../../components/ui/PageHeader'
 import { usePermissions } from '../auth/useProfile'
+import { ContingencyPanel } from '../billing/ContingencyPanel'
 import { FiscalSettingsPanel } from '../billing/FiscalSettingsPanel'
 import { AlertSettingsPanel } from './AlertSettingsPanel'
 import { SalesSettingsPanel } from './SalesSettingsPanel'
@@ -23,6 +24,7 @@ export function SettingsPage() {
         <AlertSettingsPanel />
         <SalesSettingsPanel />
         {permissions.manageUsers && <FiscalSettingsPanel />}
+        {permissions.manageContingency && <ContingencyPanel />}
         {permissions.manageUsers && <UsersPanel />}
       </div>
     </>

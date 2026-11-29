@@ -5,7 +5,79 @@ export type Database = {
   
   "public": {
           Tables: {
-            "audit_log": {
+            "arca_caea": {
+                  Row: {
+                    "code": string,"environment": string,"fortnight": number,"id": string,"observations": NonNullable<Json>,"period": number,"report_deadline": string,"requested_at": string,"response_payload": Json | null,"valid_from": string,"valid_to": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code": string,"environment": string,"fortnight": number,"id"?: string,"observations"?: NonNullable<Json>,"period": number,"report_deadline": string,"requested_at"?: string,"response_payload"?: Json | null,"valid_from": string,"valid_to": string
+                  }
+                  Update: {
+                    "code"?: string,"environment"?: string,"fortnight"?: number,"id"?: string,"observations"?: NonNullable<Json>,"period"?: number,"report_deadline"?: string,"requested_at"?: string,"response_payload"?: Json | null,"valid_from"?: string,"valid_to"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"arca_caea_no_movement": {
+                  Row: {
+                    "caea_id": string,"pto_vta": number,"reported_at": string,"response_payload": Json | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "caea_id": string,"pto_vta": number,"reported_at"?: string,"response_payload"?: Json | null
+                  }
+                  Update: {
+                    "caea_id"?: string,"pto_vta"?: number,"reported_at"?: string,"response_payload"?: Json | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "arca_caea_no_movement_caea_fkey"
+      columns: ["caea_id"]
+isOneToOne: false
+      referencedRelation: "arca_caea"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "arca_caea_no_movement_caea_fkey"
+      columns: ["caea_id"]
+isOneToOne: false
+      referencedRelation: "v_arca_caea_status"
+      referencedColumns: ["caea_id"]
+    }
+                  ]
+                },"arca_caea_reports": {
+                  Row: {
+                    "caea_id": string,"created_at": string,"document_id": string,"id": string,"observations": NonNullable<Json>,"reported_at": string | null,"response_payload": Json | null,"sent_at": string | null,"status": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "caea_id": string,"created_at"?: string,"document_id": string,"id"?: string,"observations"?: NonNullable<Json>,"reported_at"?: string | null,"response_payload"?: Json | null,"sent_at"?: string | null,"status"?: string
+                  }
+                  Update: {
+                    "caea_id"?: string,"created_at"?: string,"document_id"?: string,"id"?: string,"observations"?: NonNullable<Json>,"reported_at"?: string | null,"response_payload"?: Json | null,"sent_at"?: string | null,"status"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "arca_caea_reports_caea_fkey"
+      columns: ["caea_id"]
+isOneToOne: false
+      referencedRelation: "arca_caea"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "arca_caea_reports_caea_fkey"
+      columns: ["caea_id"]
+isOneToOne: false
+      referencedRelation: "v_arca_caea_status"
+      referencedColumns: ["caea_id"]
+    },{
+      foreignKeyName: "arca_caea_reports_document_fkey"
+      columns: ["document_id"]
+isOneToOne: false
+      referencedRelation: "fiscal_documents"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"audit_log": {
                   Row: {
                     "action": string,"changed_at": string,"changed_by": string | null,"id": number,"new_data": Json | null,"old_data": Json | null,"record_id": string,"table_name": string
                   }
@@ -300,6 +372,32 @@ isOneToOne: false
     },{
       foreignKeyName: "expiry_alert_settings_updated_by_fkey"
       columns: ["updated_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"fiscal_contingencies": {
+                  Row: {
+                    "ended_at": string | null,"ended_by": string | null,"environment": string,"id": string,"reason": string,"started_at": string,"started_by": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "ended_at"?: string | null,"ended_by"?: string | null,"environment": string,"id"?: string,"reason": string,"started_at"?: string,"started_by": string
+                  }
+                  Update: {
+                    "ended_at"?: string | null,"ended_by"?: string | null,"environment"?: string,"id"?: string,"reason"?: string,"started_at"?: string,"started_by"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "fiscal_contingencies_ended_by_fkey"
+      columns: ["ended_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fiscal_contingencies_started_by_fkey"
+      columns: ["started_by"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
@@ -780,7 +878,15 @@ isOneToOne: false
                 }
           }
           Views: {
-            "v_batch_status": {
+            "v_arca_caea_status": {
+                  Row: {
+                    "caea_id": string,"code": string,"documents": number | null,"environment": string,"fortnight": number,"no_movement_reported_at": string | null,"pending_reports": number | null,"period": number,"rejected_documents": number | null,"report_deadline": string,"valid_from": string,"valid_to": string
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                },"v_batch_status": {
                   Row: {
                     "batch_number": string | null,"category_id": string,"category_name": string,"created_at": string,"created_by": string | null,"days_to_expiry": number | null,"expires_on": string | null,"expiry_status": Database["public"]['Enums']["expiry_status"] | null,"id": string,"notes": string | null,"product_id": string,"product_is_active": boolean,"product_name": string,"product_sku": string,"quantity_available": number,"quantity_initial": number,"received_on": string,"sale_unit": Database["public"]['Enums']["sale_unit"],"updated_at": string,"updated_by": string | null
                   }
@@ -1046,6 +1152,22 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"end_fiscal_contingency":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "ended_at": string | null,
+"ended_by": string | null,
+"environment": string,
+"id": string,
+"reason": string,
+"started_at": string,
+"started_by": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "fiscal_contingencies"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "fiscal_begin":
 { Args: { "p_arca_last": number,"p_cbte_tipo": number,"p_created_by": string,"p_idempotency_key": string,"p_kind": string,"p_original_document_id"?: string,"p_receiver_doc_number"?: string,"p_receiver_doc_type"?: number,"p_receiver_vat_condition_id"?: number,"p_sale_id": string }; Returns: {
               "authorization_kind": string,
@@ -1079,6 +1201,114 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "fiscal_documents"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"fiscal_caea_emit":
+{ Args: { "p_cbte_tipo": number,"p_created_by": string,"p_idempotency_key": string,"p_receiver_doc_number"?: string,"p_receiver_doc_type"?: number,"p_receiver_vat_condition_id"?: number,"p_sale_id": string }; Returns: {
+              "authorization_kind": string,
+"authorized_at": string | null,
+"cae": string | null,
+"cae_expires_on": string | null,
+"cbte_nro": number,
+"cbte_tipo": number,
+"created_at": string,
+"created_by": string,
+"environment": string,
+"id": string,
+"idempotency_key": string,
+"imp_iva": number,
+"imp_neto": number,
+"imp_total": number,
+"iva_breakdown": NonNullable<Json>,
+"kind": string,
+"observations": NonNullable<Json>,
+"original_document_id": string | null,
+"pto_vta": number,
+"receiver_doc_number": string,
+"receiver_doc_type": number,
+"receiver_vat_condition_id": number,
+"request_payload": Json | null,
+"response_payload": Json | null,
+"sale_id": string,
+"sent_at": string | null,
+"status": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "fiscal_documents"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"fiscal_caea_no_movement_save":
+{ Args: { "p_caea_id": string,"p_pto_vta": number,"p_response"?: Json }; Returns: {
+              "caea_id": string,
+"pto_vta": number,
+"reported_at": string,
+"response_payload": Json | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "arca_caea_no_movement"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"fiscal_caea_report_claim":
+{ Args: { "p_report_id": string }; Returns: boolean
+                           },
+"fiscal_caea_report_finish":
+{ Args: { "p_observations"?: Json,"p_report_id": string,"p_response"?: Json,"p_status": string }; Returns: {
+              "caea_id": string,
+"created_at": string,
+"document_id": string,
+"id": string,
+"observations": NonNullable<Json>,
+"reported_at": string | null,
+"response_payload": Json | null,
+"sent_at": string | null,
+"status": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "arca_caea_reports"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"fiscal_caea_report_retry":
+{ Args: { "p_document_id": string }; Returns: {
+              "caea_id": string,
+"created_at": string,
+"document_id": string,
+"id": string,
+"observations": NonNullable<Json>,
+"reported_at": string | null,
+"response_payload": Json | null,
+"sent_at": string | null,
+"status": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "arca_caea_reports"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"fiscal_caea_save":
+{ Args: { "p_code": string,"p_environment": string,"p_fortnight": number,"p_observations"?: Json,"p_period": number,"p_report_deadline": string,"p_response"?: Json,"p_valid_from": string,"p_valid_to": string }; Returns: {
+              "code": string,
+"environment": string,
+"fortnight": number,
+"id": string,
+"observations": NonNullable<Json>,
+"period": number,
+"report_deadline": string,
+"requested_at": string,
+"response_payload": Json | null,
+"valid_from": string,
+"valid_to": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "arca_caea"
         isOneToOne: true
         isSetofReturn: false
       } },
@@ -1343,6 +1573,22 @@ isOneToOne: false
 "revert_price_change":
 { Args: { "p_bulk_change_id": string,"p_idempotency_key": string,"p_reason": string }; Returns: Json
                            },
+"start_fiscal_contingency":
+{ Args: { "p_reason": string }; Returns: {
+              "ended_at": string | null,
+"ended_by": string | null,
+"environment": string,
+"id": string,
+"reason": string,
+"started_at": string,
+"started_by": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "fiscal_contingencies"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "void_customer_payment":
 { Args: { "p_payment_id": string,"p_reason": string }; Returns: {
               "amount": number,
