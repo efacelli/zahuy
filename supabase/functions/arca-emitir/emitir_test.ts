@@ -17,6 +17,7 @@ function doc(over: Partial<FiscalDocument> = {}): FiscalDocument {
     pto_vta: 11,
     cbte_nro: 6,
     environment: 'homologacion',
+    authorization_kind: 'CAE',
     status: 'pending',
     cae: null,
     cae_expires_on: null,
@@ -53,13 +54,20 @@ function build(opts: {
   login?: () => Promise<{ token: string; sign: string; generationTime: string; expirationTime: string }>
   charged?: number
   invoice?: FiscalDocument | null
+  contingency?: boolean
+  liveCreditNote?: boolean
+  /** Lo que devuelve fiscal_caea_emit, en orden de llamada. */
+  caeaEmit?: FiscalDocument[]
 } = {}) {
+  const caeaQueue = [...(opts.caeaEmit ?? [])]
   const calls: Calls = []
   const rpcCalls: { name: string; args: Record<string, unknown> }[] = []
   const deps: EmitDeps = {
     settings: async () => ({ environment: opts.environment ?? 'homologacion', pto_vta: 11 }),
     chargedAmount: async () => opts.charged ?? 1210,
     findInvoice: async () => opts.invoice ?? null,
+    contingencyActive: async () => opts.contingency ?? false,
+    hasLiveCreditNote: async () => opts.liveCreditNote ?? false,
     rpc: (async (name: string, args: Record<string, unknown>) => {
       rpcCalls.push({ name, args })
       if (name === 'fiscal_ticket_get') {
@@ -68,6 +76,11 @@ function build(opts: {
       if (name === 'fiscal_ticket_save') return null
       if (name === 'fiscal_begin') return opts.begin ?? doc()
       if (name === 'fiscal_claim') return opts.claim ?? true
+      if (name === 'fiscal_caea_emit') {
+        const next = caeaQueue.shift()
+        if (!next) throw new Error('no se esperaba emitir con CAEA')
+        return next
+      }
       if (name === 'fiscal_finish') {
         const base = opts.begin ?? doc()
         return { ...base, status: args.p_status, cae: args.p_cae, cae_expires_on: args.p_cae_expires_on, observations: args.p_observations, authorized_at: args.p_status === 'authorized' ? NOW.toISOString() : null }
@@ -375,4 +388,114 @@ test('la nota de crédito también respeta los ambientes (off y producción)', a
     const { deps } = build({ environment, invoice: FACTURA_B })
     await assert.rejects(() => emitCreditNote(deps, INPUT), (e: unknown) => e instanceof ArcaError && e.code === code)
   }
+})
+
+// ---------------------------------------------------------------------------
+// Contingencia CAEA (contrato §22.6)
+// ---------------------------------------------------------------------------
+const CAEA_DOC = doc({
+  authorization_kind: 'CAEA', status: 'authorized', pto_vta: 12, cbte_nro: 1,
+  cae: '12345678901234', cae_expires_on: '2026-11-30', authorized_at: iso(0),
+})
+const names = (calls: { name: string }[]) => calls.map((c) => c.name)
+
+test('contingencia: la factura sale con CAEA sin llamar a ARCA', async () => {
+  const { deps, calls, rpcCalls } = build({ contingency: true, caeaEmit: [CAEA_DOC] })
+  const result = await emitInvoice(deps, INPUT)
+  assert.equal(result.status, 'authorized')
+  assert.equal(result.document.authorization_kind, 'CAEA')
+  assert.equal(result.document.pto_vta, 12)
+  assert.deepEqual(calls, [])
+  assert.deepEqual(names(rpcCalls), ['fiscal_caea_emit'])
+  assert.equal(rpcCalls[0].args.p_cbte_tipo, 6)
+  assert.equal(rpcCalls[0].args.p_idempotency_key, INPUT.idempotencyKey)
+})
+
+test('contingencia: Factura A con CUIT usa el tipo 1', async () => {
+  const { deps, rpcCalls } = build({ contingency: true, caeaEmit: [CAEA_DOC] })
+  await emitInvoice(deps, { ...INPUT, receiver: { docType: 80, docNumber: '20000000001', vatConditionId: 1 } })
+  assert.equal(rpcCalls[0].args.p_cbte_tipo, 1)
+})
+
+test('contingencia: desde el umbral se sigue exigiendo identificar', async () => {
+  const { deps, rpcCalls } = build({ contingency: true, charged: 10_000_000 })
+  await assert.rejects(emitInvoice(deps, INPUT), (e: ArcaError) => e.code === 'IDENTIFICATION_REQUIRED')
+  assert.deepEqual(rpcCalls, [])
+})
+
+test('contingencia: con la configuración apagada no se emite', async () => {
+  const { deps, rpcCalls } = build({ contingency: true, environment: 'off' })
+  await assert.rejects(emitInvoice(deps, INPUT), (e: ArcaError) => e.code === 'FISCAL_DISABLED')
+  assert.deepEqual(rpcCalls, [])
+})
+
+test('contingencia: un CAE nunca enviado se reserva, se descarta y se emite con CAEA', async () => {
+  const { deps, calls, rpcCalls } = build({ contingency: true, begin: doc(), caeaEmit: [doc(), CAEA_DOC] })
+  const result = await emitInvoice(deps, INPUT)
+  assert.equal(result.document.authorization_kind, 'CAEA')
+  assert.deepEqual(names(rpcCalls), ['fiscal_caea_emit', 'fiscal_claim', 'fiscal_finish', 'fiscal_caea_emit'])
+  assert.equal(finishOf(rpcCalls)[0].args.p_status, 'rejected')
+  assert.deepEqual(calls, [])
+})
+
+test('contingencia: si otra llamada reservó ese CAE, no se descarta ni se emite con CAEA', async () => {
+  const { deps, rpcCalls } = build({ contingency: true, claim: false, caeaEmit: [doc()] })
+  const result = await emitInvoice(deps, INPUT)
+  assert.equal(result.inProgress, true)
+  assert.equal(result.document.authorization_kind, 'CAE')
+  assert.deepEqual(names(rpcCalls), ['fiscal_caea_emit', 'fiscal_claim'])
+})
+
+test('contingencia: un CAE enviado y ARCA caída queda sin confirmar (nunca CAEA)', async () => {
+  const pending = doc({ status: 'unknown', sent_at: iso(SEGUNDOS_EN_VUELO + 60) })
+  const { deps, rpcCalls } = build({
+    contingency: true, caeaEmit: [pending], consultar: async () => { throw new Error('ARCA caída') },
+  })
+  const result = await emitInvoice(deps, INPUT)
+  assert.equal(result.status, 'unknown')
+  assert.equal(result.inProgress, true)
+  assert.equal(result.reconcile, 'CONSULT_FAILED')
+  assert.deepEqual(finishOf(rpcCalls), [])
+})
+
+test('contingencia: un CAE enviado que ARCA confirma queda autorizado con su CAE', async () => {
+  const pending = doc({ status: 'unknown', sent_at: iso(SEGUNDOS_EN_VUELO + 60) })
+  const { deps, calls } = build({
+    contingency: true,
+    begin: pending,
+    caeaEmit: [pending],
+    consultar: async () => ({
+      found: true, resultado: 'A', cae: '86461234567890', caeVencimiento: '20261127', impTotal: 1210, cbteNro: 6,
+      observations: [], errors: [],
+    }),
+  })
+  const result = await emitInvoice(deps, INPUT)
+  assert.equal(result.status, 'authorized')
+  assert.equal(result.document.authorization_kind, 'CAE')
+  assert.deepEqual(names(calls), ['consultar'])
+})
+
+test('contingencia: no se emite una nota de crédito nueva', async () => {
+  const invoice = doc({ status: 'authorized', cae: '86461234567890' })
+  const { deps, calls, rpcCalls } = build({ contingency: true, invoice })
+  await assert.rejects(emitCreditNote(deps, INPUT), (e: ArcaError) => e.code === 'CONTINGENCY_CREDIT_NOTE_NOT_ALLOWED')
+  assert.deepEqual(calls, [])
+  assert.deepEqual(rpcCalls, [])
+})
+
+test('contingencia: una nota de crédito que ya existía se puede retomar', async () => {
+  const invoice = doc({ status: 'authorized', cae: '86461234567890' })
+  const note = doc({ kind: 'credit_note', cbte_tipo: 8, status: 'authorized', cae: '86461234567891' })
+  const { deps } = build({ contingency: true, invoice, begin: note, liveCreditNote: true })
+  const result = await emitCreditNote(deps, INPUT)
+  assert.equal(result.status, 'authorized')
+})
+
+test('la nota de crédito de una factura CAEA asocia su punto de venta y sale con CAE en el habitual', async () => {
+  const note = doc({ kind: 'credit_note', cbte_tipo: 8 })
+  const { deps, calls, rpcCalls } = build({ invoice: CAEA_DOC, begin: note })
+  await emitCreditNote(deps, INPUT)
+  assert.deepEqual((calls.find((c) => c.name === 'solicitar')!.args as Record<string, unknown>).cbtesAsoc, [{ tipo: 6, ptoVta: 12, nro: 1 }])
+  assert.deepEqual(calls.find((c) => c.name === 'ultimo')!.args, { ptoVta: 11, cbteTipo: 8 })
+  assert.equal(names(rpcCalls).includes('fiscal_caea_emit'), false)
 })

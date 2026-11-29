@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Versión | 0.14.1 (§22.6 contingencia con CAEA: base de datos implementada, función y pantallas pendientes; §23 clientes y cuentas corrientes, implementada, con dos correcciones; §22 facturación electrónica ARCA; §21 PLU de balanza en productos, aprobada para implementar; §20 importe manual para productos de balanza y líneas libres, aprobada para implementar; convención de ruta de imágenes de productos, §5.5; propuesta: §18 datos del comercio para el ticket y §19 historial de precios y aumentos masivos; §17 ranking de productos vendidos, aprobada para implementar; rol Programador; ventas y caja §15 implementada en #65; descuentos y métricas §16 aprobada para implementar) |
+| Versión | 0.14.2 (§22.6 contingencia con CAEA: base de datos y funciones implementadas sin desplegar, pantallas pendientes; §23 clientes y cuentas corrientes, implementada, con dos correcciones; §22 facturación electrónica ARCA; §21 PLU de balanza en productos, aprobada para implementar; §20 importe manual para productos de balanza y líneas libres, aprobada para implementar; convención de ruta de imágenes de productos, §5.5; propuesta: §18 datos del comercio para el ticket y §19 historial de precios y aumentos masivos; §17 ranking de productos vendidos, aprobada para implementar; rol Programador; ventas y caja §15 implementada en #65; descuentos y métricas §16 aprobada para implementar) |
 | Estado | **VIGENTE — EL BACKEND CONCUERDA CON OBSERVACIONES (v0.5.2, §14)** |
 | Alcance | Productos, lotes, vencimientos, stock y movimientos; ventas y caja (§15); descuentos por cantidad y métricas de ventas (§16); ranking de productos vendidos (§17); datos del comercio y aumentos de precios (§18 y §19, propuesta) |
 | Fuentes | `CLAUDE.md`, skills `supabase-database`, `inventory-domain`, `security-rls`, `testing-migrations`, `docs/RELEVAMIENTO_RESPUESTAS.md` |
@@ -1120,6 +1120,7 @@ volver a registrar la concordancia.
 | 0.13.1 | 2026-11-25 | §23.3, correcciones de la revisión de §23 (`20261125100000_customer_accounts_fixes.sql`): el reintento de `register_account_sale` devuelve la venta aunque el cliente se haya desactivado; `void_customer_payment` bloquea al cliente antes de anular. Sin cambios de nombres, tipos ni códigos de error |
 | 0.14.0 | 2026-11-28 | **Propuesta** del backend (§22.6): contingencia con CAEA. Activación manual, emisión en un punto de venta propio, informe a ARCA y «sin movimiento»; tablas nuevas `fiscal_contingencies`, `arca_caea`, `arca_caea_reports`, `arca_caea_no_movement`, RPC, vista y códigos de error; preguntas P-76 a P-79. Sin implementar: no cambia la base ni las pantallas |
 | 0.14.1 | 2026-11-29 | §22.6, base de datos de la contingencia CAEA (`20261129100000_fiscal_caea.sql`): cuatro tablas, vista `v_arca_caea_status`, RPC `start_fiscal_contingency` y `end_fiscal_contingency`, funciones `fiscal_caea_*`; códigos nuevos `CONTINGENCY_ACTIVE`, `CAEA_SERIES_BLOCKED`, `CAEA_PERIOD_OPEN`, `CAEA_HAS_DOCUMENTS`; la activación exige un código vigente; respuestas del contador y del dueño (P-76 a P-79). Función y pantallas pendientes |
+| 0.14.2 | 2026-11-29 | §22.6, funciones de la contingencia CAEA: `arca-emitir` factura con CAEA durante la contingencia; función nueva `arca-caea` y su cron (informar, «sin movimiento», pedir el código); un CAE nunca enviado se descarta (`NOT_SENT`) antes de emitir con CAEA. Sin cambios en la base. Sin desplegar; sin probar contra ARCA; pantallas pendientes |
 
 ---
 
@@ -2379,12 +2380,13 @@ Una venta con comprobante `authorized` **no se puede anular a secas**: `void_sal
 `FISCAL_DOCUMENT_EXISTS` y la corrección es una nota de crédito (`kind = credit_note`,
 asociada al comprobante original). Mientras no se decida (P-67) no se cambia `void_sale`.
 
-### 22.6 Contingencia con CAEA (v0.14.1: base implementada; función y pantallas pendientes)
+### 22.6 Contingencia con CAEA (v0.14.2: base y funciones implementadas; pantallas pendientes)
 
 El dueño informa que **el contador quiere CAEA** (2026-11-28); `efacelli` aprobó la propuesta (PR #122,
-2026-11-29). La **base de datos** está implementada (migración `20261129100000_fiscal_caea.sql`, prueba
-`29_fiscal_caea`). La función (`arca-emitir`, tarea diaria) y las pantallas **todavía no existen**: no se puede
-facturar con CAEA. El punto de venta CAEA ya está dado de alta en ARCA.
+2026-11-29). La **base de datos** (migración `20261129100000_fiscal_caea.sql`, prueba `29_fiscal_caea`) y las
+**funciones** `arca-emitir` y `arca-caea` están implementadas, probadas con ARCA simulado y **sin desplegar**. Faltan
+las **pantallas** y la prueba en homologación: **todavía no se puede facturar con CAEA**. El punto de venta CAEA ya
+está dado de alta en ARCA.
 
 #### 22.6.1 Reglas de ARCA
 
@@ -2419,8 +2421,9 @@ del 2026-09-01) y especificación del QR.
    el número en la base bajo bloqueo (sirve para las dos cajas) y el comprobante nace y queda autorizado en la
    misma operación. Factura A o B sale de la tabla fija que ya usa la función (P-65); la identificación desde el
    umbral sigue igual (P-72). Sin código vigente para el ambiente y la quincena, responde `CAEA_NOT_AVAILABLE`.
-3. **No se factura dos veces:** una venta con un comprobante `pending` o `unknown` (ya enviado o por enviar con
-   CAE) **no** se emite con CAEA; primero se concilia. Lo garantiza el único comprobante vivo por venta (§22.2).
+3. **No se factura dos veces:** una venta con un comprobante `pending` o `unknown` **no** se emite con CAEA mientras
+   siga vivo. Lo garantiza el único comprobante vivo por venta (§22.2). Si nunca se envió a ARCA, la función lo
+   reserva, lo rechaza (`NOT_SENT`) y emite con CAEA; si se envió, solo se concilia consultando a ARCA.
 4. **«Autorizado» con CAEA** significa emitido con un código otorgado de antemano por ARCA; que ARCA haya
    recibido el comprobante es un dato aparte (`arca_caea_reports`). La pantalla muestra las dos cosas.
 5. **Notas de crédito** (P-78): no se emiten durante la contingencia. La de una factura CAEA se emite después,
@@ -2432,7 +2435,11 @@ del 2026-09-01) y especificación del QR.
 7. **Tarea diaria** (como la de alertas, con token propio): pide el código de la quincena actual y, dentro de la
    ventana, el de la siguiente; informa lo pendiente; terminada la quincena, informa «sin movimiento» si no hubo
    ningún comprobante. Antes de la primera emisión comprueba con `FEParamGetPtosVenta` el punto de venta y con
-   `FECompUltimoAutorizado` que la numeración de ARCA coincida con la de la base.
+   `FECompUltimoAutorizado` que la numeración de ARCA coincida con la de la base. Es la función `arca-caea`, que
+   llama el cron `.github/workflows/arca-caea.yml` con un token. Solo pide códigos con el secreto
+   `ARCA_CAEA_PEDIR=si`; informar y «sin movimiento» corren aunque la facturación esté apagada. Devuelve solo códigos y
+   cantidades (`200` sin problemas, `409` con problemas); `{"action": "retry", "document_id"}` reintenta un informe
+   rechazado a pedido de una persona. Detalle en su README.
 8. **Avisos en la app:** contingencia activa, quincena sin código, informes pendientes o rechazados, fecha tope
    cercana y porcentaje de comprobantes emitidos por contingencia en el mes.
 9. **No se pide el primer código** hasta que informar y «sin movimiento» estén probados en homologación: cada
@@ -2473,6 +2480,10 @@ Los usuarios autenticados solo leen: contingencias, todos los usuarios activos (
   `CAEA_SERIES_BLOCKED`, `CAEA_PERIOD_OPEN`, `CAEA_HAS_DOCUMENTS`. Se reusan `NOT_AUTHORIZED` y `REASON_REQUIRED`.
 
 #### 22.6.4 Pantallas (`efacelli`)
+
+`arca-emitir` devuelve `document.authorization_kind` (`CAE` o `CAEA`). Códigos que puede responder en
+contingencia: `CAEA_NOT_AVAILABLE`, `CAEA_SERIES_BLOCKED`, `CONTINGENCY_CREDIT_NOTE_NOT_ALLOWED`,
+`CAEA_REPORT_PENDING`, `CONTINGENCY_ACTIVE` (todos `409`).
 
 Botón y banner de contingencia; ticket con «CAEA N°», el código y QR con `A`; estado del informe en el detalle
 de la venta; estado de la quincena en Configuración. Con la contingencia apagada la caja no cambia.

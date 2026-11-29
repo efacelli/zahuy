@@ -52,6 +52,14 @@ clave nunca se devuelven ni se registran; tampoco el token ni la firma.
 
 Desplegarla es un paso 🔒 de `docs/DEPLOY.md`: lo hace una persona, y en el proyecto que corresponda: la función de **homologación** en staging y la de **producción** únicamente en el proyecto de producción, con orden explícita.
 
+## Contingencia CAEA (§22.6)
+
+Con una contingencia abierta (`fiscal_contingencies`), una factura sale con CAEA (`fiscal_caea_emit`) **sin llamar a
+ARCA**; la respuesta indica `document.authorization_kind`. No se emiten notas de crédito nuevas
+(`409 CONTINGENCY_CREDIT_NOTE_NOT_ALLOWED`). Si la venta tenía un comprobante con CAE sin cerrar: el que nunca se
+envió se descarta (`NOT_SENT`) y se emite con CAEA; el que sí se envió solo se concilia con ARCA. Requiere la
+migración `20261129100000_fiscal_caea.sql` antes de desplegar. Informar y pedir códigos lo hace `../arca-caea`.
+
 ## Pruebas
 
 ```bash
@@ -59,7 +67,7 @@ npm install --no-save node-forge@1.3.1
 node --test supabase/functions/arca-emitir/emitir_test.ts supabase/functions/arca-homologacion/arca_test.ts supabase/functions/arca-homologacion/arca_cae_test.ts supabase/functions/arca-homologacion/arca_consult_test.ts
 ```
 
-`emitir_test.ts` (33 pruebas) usa dependencias simuladas: camino feliz, sin secretos, reintentos, reserva de
+`emitir_test.ts` (48 pruebas) usa dependencias simuladas: camino feliz, sin secretos, reintentos, reserva de
 envío, rechazo, corte sin respuesta (`unknown`), conciliación (mismo importe, otro importe, no existe,
 consulta fallida), ambientes, umbral de identificación, ticket y selección de Factura A o B.
 

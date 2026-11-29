@@ -7,6 +7,7 @@
 //
 //   POST { "sale_id": uuid, "idempotency_key": uuid, "receiver"?: { "docType", "docNumber", "vatConditionId" } }
 //   -> 200 autorizado | 202 en curso (volver a llamar con la MISMA clave) | 422 rechazado | 4xx/5xx error
+// Con la contingencia CAEA activa (§22.6) la factura sale con CAEA, sin llamar a ARCA.
 //
 // Reglas (CLAUDE.md): solo emite si el ambiente de la función coincide con el de la configuración fiscal (si no,
 // 501 o 409), ningún secreto en el repo
@@ -112,6 +113,24 @@ function makeDeps(environment: ArcaEnvironment): EmitDeps {
       const rows = response.ok ? ((await response.json()) as FiscalDocument[]) : []
       return rows[0] ?? null
     },
+    contingencyActive: async (fiscalEnvironment) => {
+      const response = await fetch(
+        `${url}/rest/v1/fiscal_contingencies?select=id&environment=eq.${fiscalEnvironment}&ended_at=is.null&limit=1`,
+        { headers: service },
+      )
+      // 404 = base sin la migración de CAEA: no puede haber contingencia.
+      if (response.status === 404) return false
+      if (!response.ok) throw new RpcError('RPC_ERROR')
+      return ((await response.json()) as unknown[]).length > 0
+    },
+    hasLiveCreditNote: async (saleId) => {
+      const response = await fetch(
+        `${url}/rest/v1/fiscal_documents?select=id&sale_id=eq.${saleId}&kind=eq.credit_note&status=in.(pending,authorized,unknown)&limit=1`,
+        { headers: service },
+      )
+      if (!response.ok) throw new RpcError('RPC_ERROR')
+      return ((await response.json()) as unknown[]).length > 0
+    },
     rpc: (async (name: string, args: Record<string, unknown>) => {
       const response = await fetch(`${url}/rest/v1/rpc/${name}`, { method: 'POST', headers: service, body: JSON.stringify(args) })
       const text = await response.text()
@@ -149,6 +168,7 @@ const ARCA_STATUS: Record<string, number> = {
   INVALID_REQUEST: 400,
   NO_INVOICE: 409,
   TICKET_UNAVAILABLE: 503,
+  CONTINGENCY_CREDIT_NOTE_NOT_ALLOWED: 409,
 }
 const RPC_STATUS: Record<string, number> = {
   SALE_NOT_FOUND: 404,
@@ -156,6 +176,13 @@ const RPC_STATUS: Record<string, number> = {
   IDEMPOTENCY_CONFLICT: 409,
   FISCAL_UNSUPPORTED_VAT: 422,
   FISCAL_DISABLED: 409,
+  CONTINGENCY_ACTIVE: 409,
+  CONTINGENCY_NOT_ACTIVE: 409,
+  CONTINGENCY_CREDIT_NOTE_NOT_ALLOWED: 409,
+  CAEA_NOT_AVAILABLE: 409,
+  CAEA_PTO_VTA_REQUIRED: 409,
+  CAEA_SERIES_BLOCKED: 409,
+  CAEA_REPORT_PENDING: 409,
 }
 
 Deno.serve(async (request: Request) => {
