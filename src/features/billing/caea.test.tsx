@@ -169,6 +169,19 @@ describe('contingencia en Configuración', () => {
   })
 })
 
+describe('base sin la migración de CAEA', () => {
+  it('Configuración no muestra el panel y no hay aviso', async () => {
+    const fake = createFakeSupabase(fakeSession(), { role: 'manager' })
+    fake.setTable('fiscal_settings', [SETTINGS])
+    fake.setTable('fiscal_contingencies', null, { code: '42P01', message: 'relation does not exist' })
+    fake.setTable('v_arca_caea_status', null, { code: '42P01', message: 'relation does not exist' })
+    renderApp('/configuracion', fake.client)
+    await screen.findByRole('heading', { level: 1, name: 'Configuración' })
+    expect(screen.queryByRole('region', { name: 'Contingencia ARCA (CAEA)' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: 'Contingencia ARCA activa' })).not.toBeInTheDocument()
+  })
+})
+
 describe('venta facturada con CAEA', () => {
   it('el comprobante impreso dice CAEA n.º y el detalle muestra el informe pendiente; no hay nota de crédito', async () => {
     const { user } = setup({ documents: [CAEA_DOC], reports: [{ document_id: 'doc-1', status: 'pending', reported_at: null, created_at: '2026-11-29T14:01:00Z' }] })

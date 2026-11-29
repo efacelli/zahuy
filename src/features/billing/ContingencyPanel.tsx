@@ -67,8 +67,8 @@ export function ContingencyPanel() {
     onError: (error) => setServerError(toAppError(error).message),
   })
 
-  // Sin facturación en la base o desactivada, no hay nada que mostrar.
-  if (!settings.data || settings.data.environment === 'off') return null
+  // Sin facturación, desactivada o sin la migración de CAEA en la base, no hay nada que mostrar.
+  if (!settings.data || settings.data.environment === 'off' || status.data === null || status.isPending) return null
 
   const today = todayAr()
   const rows = status.data ?? []

@@ -453,15 +453,18 @@ const CAEA_STATUS_COLUMNS =
   'caea_id, environment, period, fortnight, code, valid_from, valid_to, report_deadline, documents, pending_reports, ' +
   'rejected_documents, no_movement_reported_at'
 
-/** Últimas quincenas con código (la más nueva primero). Solo encargado, dueño y programador las ven. */
-export async function fetchCaeaStatus(client: SupabaseClient): Promise<CaeaStatusRow[]> {
+/**
+ * Últimas quincenas con código (la más nueva primero). Solo encargado, dueño y programador las ven.
+ * null si la base todavía no tiene la contingencia (migración de §22.6 sin aplicar).
+ */
+export async function fetchCaeaStatus(client: SupabaseClient): Promise<CaeaStatusRow[] | null> {
   const { data, error } = await client
     .from('v_arca_caea_status')
     .select(CAEA_STATUS_COLUMNS)
     .order('period', { ascending: false })
     .order('fortnight', { ascending: false })
     .limit(4)
-  if (error) return []
+  if (error) return null
   return ((data ?? []) as unknown as CaeaStatusRow[]).map((r) => ({
     ...r,
     period: Number(r.period),
