@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Versión | 0.13.1 (§23 clientes y cuentas corrientes, implementada, con dos correcciones; §22 facturación electrónica ARCA; §21 PLU de balanza en productos, aprobada para implementar; §20 importe manual para productos de balanza y líneas libres, aprobada para implementar; convención de ruta de imágenes de productos, §5.5; propuesta: §18 datos del comercio para el ticket y §19 historial de precios y aumentos masivos; §17 ranking de productos vendidos, aprobada para implementar; rol Programador; ventas y caja §15 implementada en #65; descuentos y métricas §16 aprobada para implementar) |
+| Versión | 0.14.0 (propuesta: §22.6 contingencia con CAEA, sin implementar; §23 clientes y cuentas corrientes, implementada, con dos correcciones; §22 facturación electrónica ARCA; §21 PLU de balanza en productos, aprobada para implementar; §20 importe manual para productos de balanza y líneas libres, aprobada para implementar; convención de ruta de imágenes de productos, §5.5; propuesta: §18 datos del comercio para el ticket y §19 historial de precios y aumentos masivos; §17 ranking de productos vendidos, aprobada para implementar; rol Programador; ventas y caja §15 implementada en #65; descuentos y métricas §16 aprobada para implementar) |
 | Estado | **VIGENTE — EL BACKEND CONCUERDA CON OBSERVACIONES (v0.5.2, §14)** |
 | Alcance | Productos, lotes, vencimientos, stock y movimientos; ventas y caja (§15); descuentos por cantidad y métricas de ventas (§16); ranking de productos vendidos (§17); datos del comercio y aumentos de precios (§18 y §19, propuesta) |
 | Fuentes | `CLAUDE.md`, skills `supabase-database`, `inventory-domain`, `security-rls`, `testing-migrations`, `docs/RELEVAMIENTO_RESPUESTAS.md` |
@@ -1118,6 +1118,7 @@ volver a registrar la concordancia.
 | 0.12.0 | 2026-11-17 | **Propuesta** del backend (§22): facturación electrónica ARCA desde una Edge Function (WSAA + WSFEv1), `fiscal_settings` y `fiscal_documents`, flujo idempotente, nota de crédito y contingencia CAEA (diseño). P-64 a P-70 abiertas, la mayoría para el contador. Sin datos fiscales del comercio en el repositorio |
 | 0.13.0 | 2026-11-24 | §23: clientes y cuentas corrientes (`customers`, `customer_account_charges`, `customer_payments`, medio de pago `account`, `register_account_sale`, `register_customer_payment`, `void_customer_payment`, `authorize_customer_over_limit`, `v_customer_balances`, `v_customer_account_movements`); el arqueo suma el efectivo cobrado de cuentas. Reglas decididas por `efacelli` |
 | 0.13.1 | 2026-11-25 | §23.3, correcciones de la revisión de §23 (`20261125100000_customer_accounts_fixes.sql`): el reintento de `register_account_sale` devuelve la venta aunque el cliente se haya desactivado; `void_customer_payment` bloquea al cliente antes de anular. Sin cambios de nombres, tipos ni códigos de error |
+| 0.14.0 | 2026-11-28 | **Propuesta** del backend (§22.6): contingencia con CAEA. Activación manual, emisión en un punto de venta propio, informe a ARCA y «sin movimiento»; tablas nuevas `fiscal_contingencies`, `arca_caea`, `arca_caea_reports`, `arca_caea_no_movement`, RPC, vista y códigos de error; preguntas P-76 a P-79. Sin implementar: no cambia la base ni las pantallas |
 
 ---
 
@@ -2377,15 +2378,101 @@ Una venta con comprobante `authorized` **no se puede anular a secas**: `void_sal
 `FISCAL_DOCUMENT_EXISTS` y la corrección es una nota de crédito (`kind = credit_note`,
 asociada al comprobante original). Mientras no se decida (P-67) no se cambia `void_sale`.
 
-### 22.6 Contingencia (diseño, sin implementar)
+### 22.6 Contingencia con CAEA (v0.14.0: propuesta, sin implementar)
 
-Primera opción ante cortes: **CAEA** (RG 5782) con un **punto de venta específico** distinto del
-de CAE. Un CAEA por contribuyente y por quincena (días 1 a 15 y 16 a fin de mes), que se pide
-desde cinco días antes; lo emitido con CAEA se informa a ARCA hasta el octavo día posterior al
-cierre del período, y también los puntos de venta no usados. La excepcionalidad se vigila: si lo
-emitido por contingencia llega al 5 % del total de la sucursal en dos meses seguidos (o tres
-alternados), ARCA puede obligar a usar controlador fiscal. Tabla futura: `arca_caea` (período,
-código, vigencia, informado).
+El dueño informa que **el contador quiere CAEA** (2026-11-28). Nada de esto existe todavía en la base, en la
+función ni en las pantallas.
+
+#### 22.6.1 Reglas de ARCA
+
+Fuentes: RG 5782/2025 (vigente desde el 2026-08-01 según la RG 5852/2026), manual de WSFEv1 **v4.7** (revisión
+del 2026-09-01) y especificación del QR.
+
+- El CAEA es **solo para contingencias**. Se usa en un domicilio que además tenga un punto de venta con CAE.
+- **Punto de venta propio** para CAEA, del mismo domicilio y condición de IVA que el de CAE. El manual nombra el
+  tipo «CAEA - Fact. Elect. (RECE) - RI IVA - Contingencias» y trata a todos los puntos de venta CAEA como de
+  contingencia.
+- **Un código por CUIT y quincena** (1 a 15; 16 a fin de mes). Se pide (`FECAEASolicitar`) desde 5 días corridos
+  antes hasta el último día de la quincena y exige un punto de venta CAEA activo. Si ya fue otorgado no se
+  otorga otro: se consulta (`FECAEAConsultar`). ARCA devuelve código (14 dígitos), vigencia y **fecha tope para
+  informar**.
+- **El número del comprobante lo asigna el emisor**: correlativo por punto de venta y tipo, con fecha no
+  anterior a la del comprobante previo y dentro de la vigencia del código. Lleva la **fecha y hora de
+  generación** (`CbteFchHsGen`, obligatoria) y la fecha del comprobante no puede alejarse más de 5 días de ella.
+- **Informar** lo emitido (`FECAEARegInformativo`) después del inicio de vigencia y **hasta el 8.º día corrido
+  posterior** al fin de la quincena. Un punto de venta CAEA sin comprobantes se informa con
+  `FECAEASinMovimientoInformar`. En un envío por lote, un rechazo deja sin procesar los siguientes. Si no llega
+  la respuesta, se consulta (`FECompConsultar`) antes de reenviar.
+- ARCA observa las rendiciones adeudadas y puede negar nuevos códigos. Si lo emitido por contingencia llega al
+  **5 %** en dos meses seguidos (o tres alternados), puede obligar a usar controlador fiscal.
+- El comprobante lleva impreso el código CAEA. En el QR: `tipoCodAut` = `A` y `codAut` = el CAEA.
+
+#### 22.6.2 Comportamiento propuesto
+
+1. **Activación manual** (P-76): encargado, dueño o programador activa la contingencia con un motivo y la
+   desactiva cuando ARCA vuelve. Nunca se activa sola.
+2. **Con la contingencia activa**, `arca-emitir` factura en el punto de venta CAEA **sin llamar a ARCA**: reserva
+   el número en la base bajo bloqueo (sirve para las dos cajas) y el comprobante nace y queda autorizado en la
+   misma operación. Factura A o B sale de la tabla fija que ya usa la función (P-65); la identificación desde el
+   umbral sigue igual (P-72). Sin código vigente para el ambiente y la quincena, responde `CAEA_NOT_AVAILABLE`.
+3. **No se factura dos veces:** una venta con un comprobante `pending` o `unknown` (ya enviado o por enviar con
+   CAE) **no** se emite con CAEA; primero se concilia. Lo garantiza el único comprobante vivo por venta (§22.2).
+4. **«Autorizado» con CAEA** significa emitido con un código otorgado de antemano por ARCA; que ARCA haya
+   recibido el comprobante es un dato aparte (`arca_caea_reports`). La pantalla muestra las dos cosas.
+5. **Notas de crédito** (P-78): no se emiten durante la contingencia. La de una factura CAEA se emite después,
+   con CAE en el punto de venta habitual, asociada a la original y solo cuando esta ya fue informada y aceptada.
+   Cambia la regla actual de «mismo punto de venta» (§22.9) únicamente para originales con CAEA.
+6. **Informe:** en orden de número por punto de venta y tipo, apenas ARCA responde. Un rechazo **detiene** los
+   siguientes de esa serie y la emisión CAEA de la misma, y avisa a una persona: no se renumera ni se corrige
+   solo.
+7. **Tarea diaria** (como la de alertas, con token propio): pide el código de la quincena actual y, dentro de la
+   ventana, el de la siguiente; informa lo pendiente; terminada la quincena, informa «sin movimiento» si no hubo
+   ningún comprobante. Antes de la primera emisión comprueba con `FEParamGetPtosVenta` el punto de venta y con
+   `FECompUltimoAutorizado` que la numeración de ARCA coincida con la de la base.
+8. **Avisos en la app:** contingencia activa, quincena sin código, informes pendientes o rechazados, fecha tope
+   cercana y porcentaje de comprobantes emitidos por contingencia en el mes.
+9. **No se pide el primer código** hasta que informar y «sin movimiento» estén probados en homologación: cada
+   código otorgado genera una obligación.
+
+CAEA cubre caídas de ARCA. **No** permite vender sin internet: eso es la etapa offline.
+
+#### 22.6.3 Base de datos (aditiva)
+
+`fiscal_documents` no cambia de columnas: `authorization_kind = 'CAEA'`, `cae` guarda el código CAEA,
+`cae_expires_on` el fin de vigencia, `pto_vta` el de CAEA y `authorized_at` es la fecha y hora de generación.
+
+| Tabla nueva | Columnas | Reglas |
+|---|---|---|
+| `fiscal_contingencies` | `id`, `environment`, `reason` (1–200), `started_at`, `started_by`, `ended_at`, `ended_by` | A lo sumo una abierta por ambiente; no se borra; auditada |
+| `arca_caea` | `id`, `environment`, `period` (AAAAMM), `fortnight` (1 o 2), `code` (14 dígitos), `valid_from`, `valid_to`, `report_deadline`, `requested_at`, `response_payload`, `observations` | Única `(environment, period, fortnight)`; inmutable; escribe solo `service_role` |
+| `arca_caea_reports` | `id`, `document_id`, `caea_id`, `status` (`pending`, `unknown`, `accepted`, `observed`, `rejected`), `sent_at`, `reported_at`, `response_payload`, `observations`, `created_at` | Se crea con el comprobante; a lo sumo un informe no rechazado por comprobante; `accepted` y `observed` son finales |
+| `arca_caea_no_movement` | `caea_id`, `pto_vta`, `reported_at`, `response_payload` | PK `(caea_id, pto_vta)`; solo si no hay comprobantes de ese código en ese punto de venta |
+
+Los usuarios autenticados solo leen: contingencias, todos los usuarios activos (la caja necesita saberlo);
+`arca_caea_reports`, como `fiscal_documents` (el empleado, solo los de sus ventas); `arca_caea` y
+`arca_caea_no_movement`, encargado, dueño y programador. `response_payload` nunca lleva token ni firma.
+
+- RPC de la app: `start_fiscal_contingency(p_reason) → fiscal_contingencies` y
+  `end_fiscal_contingency() → fiscal_contingencies`. Terminar la contingencia no borra pendientes.
+- Vista `v_arca_caea_status` (`security_invoker`): quincena, código, vigencia, fecha tope, cantidad de informes
+  pendientes y rechazados, y sin movimiento informado. El porcentaje mensual se define al implementar.
+- Códigos nuevos: `CONTINGENCY_ALREADY_ACTIVE`, `CONTINGENCY_NOT_ACTIVE`, `CAEA_NOT_AVAILABLE`,
+  `CAEA_PTO_VTA_REQUIRED`, `CONTINGENCY_CREDIT_NOTE_NOT_ALLOWED`, `CAEA_REPORT_PENDING`.
+
+#### 22.6.4 Pantallas (`efacelli`)
+
+Botón y banner de contingencia; ticket con «CAEA N°», el código y QR con `A`; estado del informe en el detalle
+de la venta; estado de la quincena en Configuración. Con la contingencia apagada la caja no cambia.
+
+#### 22.6.5 Pruebas y orden
+
+En local: numeración con dos conexiones simultáneas; sin código vigente; venta con comprobante sin confirmar;
+fechas fuera de vigencia; nota de crédito durante la contingencia; rechazo que detiene la serie; RLS por rol y
+`anon`; comprobantes existentes intactos tras la migración. En homologación: pedir, consultar, informar, «sin
+movimiento» y reintento sin duplicar. Producción: solo con orden expresa y backup verificado.
+
+**Sin confirmar:** que homologación permita probar con un punto de venta CAEA; si además del código hay que
+imprimir su vencimiento (P-79); la declaración jurada (P-77).
 
 ### 22.7 Preguntas abiertas (dependen del contador salvo aviso)
 
@@ -2395,7 +2482,7 @@ código, vigencia, informado).
 | P-65 | ¿Se vende a responsables inscriptos (Factura A)? Los clientes aún no existen en el sistema | Cargar CUIT y condición de IVA en la venta, sin tabla de clientes. **Qué clase corresponde lo dice ARCA** (`FEParamGetCondicionIvaReceptor`, verificado en homologación): **A** para responsable inscripto (1), monotributo (6), monotributista social (13) y monotributo trabajador independiente promovido (16); **B** para IVA exento (4), consumidor final (5), sujeto no categorizado (7), proveedor del exterior (8), cliente del exterior (9), IVA liberado Ley 19.640 (10) e IVA no alcanzado (15). El comercio emite A y B todos los días | **Resuelta** (ARCA y comercio) |
 | P-66 | El redondeo de efectivo, ¿entra al importe del comprobante? | El comprobante lleva el **importe cobrado, ya redondeado** (`total_amount + rounding_amount`), generalmente hacia abajo: el comercio maneja precios sin centavos. Neto e IVA por alícuota se recalculan proporcionalmente (§22.4) | **Confirmada por el contador (2026-11-17):** el comprobante lleva el **importe cobrado y redondeado**, generalmente hacia abajo. Implementado (§22.4, PR #103) |
 | P-67 | Anulación de una venta ya facturada | Nota de crédito (§22.5) **sin plazo impuesto por el sistema** | **Respondida (respuesta recibida el 2026-11-17):** la nota de crédito se emite enseguida (por un error al facturar) o a la brevedad (devolución del cliente); no hay un plazo estipulado |
-| P-68 | ¿Qué hace el comercio si ARCA no responde en el mostrador? | Cobrar, entregar ticket y facturar apenas vuelva; contingencia CAEA como segunda opción. ARCA indica **CAEA como primera opción** con web service y exige un punto de venta propio | **Respondida** (comercio y documentación de ARCA). Queda decidir si se da de alta el punto de venta de CAEA |
+| P-68 | ¿Qué hace el comercio si ARCA no responde en el mostrador? | Cobrar, entregar ticket y facturar apenas vuelva; contingencia CAEA como segunda opción. ARCA indica **CAEA como primera opción** con web service y exige un punto de venta propio | **Respondida** (comercio y documentación de ARCA). El 2026-11-28 el dueño informa que **el contador quiere CAEA** (§22.6); falta dar de alta su punto de venta |
 | P-69 | ¿Cuándo se pasa a producción y con qué puesto piloto? | Después de homologación completa y una prueba con el contador | Abierta (dueño y contador) |
 | P-70 | ¿Se imprime el código QR de ARCA en el ticket o PDF fiscal? | Sí (es parte del comprobante); lo arma el frontend con los datos del documento autorizado | Abierta (`efacelli`) |
 | P-71 | ¿Hay percepciones que informar en los comprobantes? | No | **Respondida (respuesta recibida el 2026-11-17):** no hay; «el ticket sale final ya» |
@@ -2403,6 +2490,10 @@ código, vigencia, informado).
 | P-73 | ¿El domicilio del punto de venta es el del local? | Sí | **Confirmada (respuesta recibida el 2026-11-17):** es el mismo domicilio |
 | P-74 | ¿Hay productos con IVA distinto de 21 % o 10,5 %? | No | **Confirmada (respuesta recibida el 2026-11-17):** todos tienen 21 % o 10,5 % |
 | P-75 | ¿Hay algo que revisar antes de emitir en producción? | Revisión del contador y un puesto piloto | **Respondida (respuesta recibida el 2026-11-17):** no hay nada pendiente del titular que pueda trabar o limitar la emisión y el punto de venta está bien habilitado. Sobre la caja piloto, **al contador le da lo mismo empezar con una o con las dos cajas**: no hay inconveniente |
+| P-76 | ¿Quién activa la contingencia? | A mano: encargado, dueño o programador | Abierta (dueño) |
+| P-77 | ¿Qué declaración jurada acompaña el uso de CAEA (F.2051), quién la presenta y cuándo? ¿Tener el punto de venta ya obliga a algo antes de pedir el primer código? | La presenta el contador | Abierta (contador) |
+| P-78 | ¿Cómo se anula una factura emitida con CAEA? | Nota de crédito con CAE, después de informada la factura (§22.6.2, punto 5) | Abierta (contador) |
+| P-79 | ¿El comprobante CAEA debe imprimir además el vencimiento u otra leyenda? | Solo «CAEA N°» y el código | Abierta (contador) |
 
 ### 22.8 Pruebas que se exigirán
 
