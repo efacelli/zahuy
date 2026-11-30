@@ -15,11 +15,19 @@ import { parseDecimalInput } from '../../lib/numbers'
 import { useSupabase } from '../../lib/supabase-context'
 import { useBarcodeScanner } from '../barcode/useBarcodeScanner'
 import { searchProducts } from '../movements/movements-api'
-import { cartReducer, lineName, mixError, parseScanInput, priceCart, quantityError, type CartProduct } from './cart'
+import { cartQuantity, cartReducer, lineName, mixError, parseScanInput, priceCart, quantityError, type CartProduct } from './cart'
 import { CloseSessionDialog } from './CloseSessionDialog'
 import { PaymentDialog, type CompletedSale } from './PaymentDialog'
 import { FreeItemDialog } from './FreeItemDialog'
-import { fetchDiscountRule, fetchSellable, findSellableByBarcode, supportsManualLines, type OpenSession } from './pos-api'
+import {
+  fetchDiscountRule,
+  fetchSellable,
+  fetchSellableStock,
+  findSellableByBarcode,
+  supportsManualLines,
+  supportsSaleWithoutStock,
+  type OpenSession,
+} from './pos-api'
 import { ScaleItemDialog } from './ScaleItemDialog'
 import { SaleSavedNotice, SaleTicket } from './SaleTicket'
 import styles from './Pos.module.css'
@@ -31,7 +39,7 @@ export function SaleScreen({ session, onLeave }: { session: OpenSession; onLeave
   const client = useSupabase()
   const [lines, dispatch] = useReducer(cartReducer, [])
   const [text, setText] = useState('')
-  const [message, setMessage] = useState<{ tone: 'error' | 'info'; text: string } | null>(null)
+  const [message, setMessage] = useState<{ tone: 'error' | 'warn' | 'info'; text: string } | null>(null)
   const [paying, setPaying] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
   const [closing, setClosing] = useState(false)
@@ -49,7 +57,33 @@ export function SaleScreen({ session, onLeave }: { session: OpenSession; onLeave
   const manualEnabled = manual.data === true
   const [scale, setScale] = useState<{ label: ScaleLabel | null; repeated: boolean } | null>(null)
   const [freeOpen, setFreeOpen] = useState(false)
+  /** §24 (P-80): con la migración, lo que no tiene stock cargado se vende igual y queda anotado para el encargado. */
+  const withoutStock = useQuery({
+    queryKey: ['pos-without-stock-support'],
+    queryFn: () => supportsSaleWithoutStock(client),
+    staleTime: 300_000,
+  })
+  const withoutStockEnabled = withoutStock.data === true
+  /** Stock vendible de cada producto del carrito, leído al agregarlo (para el aviso; decide la base). */
+  const [stock, setStock] = useState<Record<string, number>>({})
   const total = cart.total
+
+  /** Avisa (no bloquea) si el carrito pide más de lo que hay cargado. `quantity` = lo que va a quedar en el carrito. */
+  async function checkStock(product: CartProduct, quantity: number) {
+    try {
+      const available = await fetchSellableStock(client, product.id)
+      setStock((prev) => ({ ...prev, [product.id]: available }))
+      if (quantity <= available) return
+      const have = available > 0 ? ` (hay ${formatNumber(available)})` : ''
+      setMessage(
+        withoutStockEnabled
+          ? { tone: 'warn', text: `${product.name}: sin stock cargado${have}. Se vende igual y queda anotado para el encargado.` }
+          : { tone: 'error', text: `${product.name}: no hay stock cargado suficiente${have}. La venta no se va a poder cobrar.` },
+      )
+    } catch {
+      // Sin el dato no se avisa: la base igual registra el faltante (o rechaza, sin la migración).
+    }
+  }
 
   const { quantity: multiplier, text: searchText } = parseScanInput(text)
   const isCode = isBarcodeLike(searchText)
@@ -82,6 +116,7 @@ export function SaleScreen({ session, onLeave }: { session: OpenSession; onLeave
     setMessage(null)
     setText('')
     focusScan()
+    void checkStock(product, cartQuantity(lines, product.id) + quantity)
   }
 
   /** Primero se busca el código entre los productos; si no está, puede ser una etiqueta de balanza (§20.1). */
@@ -135,6 +170,7 @@ export function SaleScreen({ session, onLeave }: { session: OpenSession; onLeave
 
   function newSale() {
     dispatch({ type: 'clear' })
+    setStock({})
     setSaleKey(newIdempotencyKey())
     setTicket(null)
     setSaved(null)
@@ -184,7 +220,10 @@ export function SaleScreen({ session, onLeave }: { session: OpenSession; onLeave
               }}
             />
             {message && (
-              <p className={message.tone === 'error' ? styles.scanError : styles.muted} role="alert">
+              <p
+                className={message.tone === 'error' ? styles.scanError : message.tone === 'warn' ? styles.scanWarn : styles.muted}
+                role="alert"
+              >
                 {message.text}
               </p>
             )}
@@ -253,6 +292,8 @@ export function SaleScreen({ session, onLeave }: { session: OpenSession; onLeave
               <tbody>
                 {cart.lines.map((l) => {
                   const name = lineName(l)
+                  const available = l.kind === 'free' ? undefined : stock[l.product.id]
+                  const short = available !== undefined && l.kind !== 'free' && cartQuantity(lines, l.product.id) > available
                   return (
                     <tr key={l.key}>
                       <td>
@@ -261,6 +302,12 @@ export function SaleScreen({ session, onLeave }: { session: OpenSession; onLeave
                         {l.kind === 'manual' && <span className={styles.lineTag}>Importe de etiqueta · SKU {l.product.sku}</span>}
                         {l.kind === 'free' && (
                           <span className={styles.lineTag}>Sin cargar · IVA {formatNumber(l.vatRate)} %</span>
+                        )}
+                        {short && (
+                          <span className={styles.stockTag}>
+                            <Icon name="warning" size={14} /> Sin stock cargado
+                            {available > 0 ? ` (hay ${formatNumber(available)})` : ''}
+                          </span>
                         )}
                       </td>
                       <td className={styles.num}>
@@ -346,6 +393,7 @@ export function SaleScreen({ session, onLeave }: { session: OpenSession; onLeave
           session={session}
           cart={cart}
           idempotencyKey={saleKey}
+          allowWithoutStock={withoutStockEnabled}
           onCancel={() => {
             setPaying(false)
             focusScan()
@@ -379,6 +427,7 @@ export function SaleScreen({ session, onLeave }: { session: OpenSession; onLeave
             } else {
               dispatch({ type: 'addManual', ...item })
               setMessage(null)
+              void checkStock(item.product, cartQuantity(lines, item.product.id) + item.quantity)
             }
             setScale(null)
             focusScan()

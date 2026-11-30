@@ -27,6 +27,7 @@ const ProductDetailPage = lazyPage(() => import('../features/products/ProductDet
 const ProductsPage = lazyPage(() => import('../features/products/ProductsPage'), 'ProductsPage')
 const LabelsPage = lazyPage(() => import('../features/labels/LabelsPage'), 'LabelsPage')
 const SettingsPage = lazyPage(() => import('../features/settings/SettingsPage'), 'SettingsPage')
+const UnstockedSalesPage = lazyPage(() => import('../features/unstocked/UnstockedSalesPage'), 'UnstockedSalesPage')
 
 export const routes: RouteObject[] = [
   { path: '/login', element: <LoginPage />, errorElement: <RouteErrorPage /> },
@@ -81,6 +82,14 @@ export const routes: RouteObject[] = [
           { path: 'inventario', element: <InventoryCountPage /> },
           { path: 'alertas', element: <AlertsPage /> },
           { path: 'reposicion', element: <RestockPage /> },
+          {
+            path: 'vendidos-sin-stock',
+            element: (
+              <RequirePermission permission="manageInventory">
+                <UnstockedSalesPage />
+              </RequirePermission>
+            ),
+          },
           {
             path: 'precios',
             element: (

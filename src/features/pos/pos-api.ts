@@ -181,6 +181,31 @@ export async function supportsManualLines(client: SupabaseClient): Promise<boole
   return !error
 }
 
+/**
+ * ¿La base ya permite vender sin stock cargado (§24)? Se detecta por la columna `sale_items.unstocked_quantity`:
+ * sin la migración, la caja no manda el campo y la base rechaza la venta como antes (`INSUFFICIENT_STOCK`).
+ */
+export async function supportsSaleWithoutStock(client: SupabaseClient): Promise<boolean> {
+  const { error } = await client.from('sale_items').select('unstocked_quantity').limit(1)
+  return !error
+}
+
+/**
+ * Stock que se puede vender de un producto: sus lotes con saldo que no están vencidos (P-15). El estado del lote lo
+ * calcula la base (`v_batch_status`); acá solo se suma. Es para avisar en la caja: la que decide es `register_sale`.
+ */
+export async function fetchSellableStock(client: SupabaseClient, productId: string): Promise<number> {
+  const { data, error } = await client
+    .from('v_batch_status')
+    .select('quantity_available, expiry_status')
+    .eq('product_id', productId)
+    .gt('quantity_available', 0)
+  if (error) throw error
+  return ((data ?? []) as { quantity_available: number | string; expiry_status: string | null }[])
+    .filter((b) => b.expiry_status !== 'expired')
+    .reduce((sum, b) => sum + Number(b.quantity_available), 0)
+}
+
 /** Producto por kilo con su PLU de balanza (§21), o null si no tiene. */
 export type WeighedProduct = CartProduct & { scale_plu: string | null }
 

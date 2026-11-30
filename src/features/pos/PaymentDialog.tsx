@@ -9,7 +9,7 @@ import { toAppError } from '../../lib/errors'
 import { useSupabase } from '../../lib/supabase-context'
 import { usePermissions } from '../auth/useProfile'
 import { CUSTOMERS_KEY, fetchCustomers, registerAccountSale } from '../customers/customers-api'
-import { lineName, toSaleItem, type PricedCart } from './cart'
+import { lineName, toSaleItems, type PricedCart } from './cart'
 import { planPayments, type PaymentDraft } from './payment'
 import { fetchPaymentMethods, fetchRoundingMultiple, registerSale, type OpenSession, type PaymentMethod } from './pos-api'
 import type { TicketLine } from './TicketBody'
@@ -33,12 +33,15 @@ export function PaymentDialog({
   session,
   cart,
   idempotencyKey,
+  allowWithoutStock = false,
   onCancel,
   onDone,
 }: {
   session: OpenSession
   cart: PricedCart
   idempotencyKey: string
+  /** §24 (P-80): la base vende igual lo que no tiene stock cargado y lo anota para el encargado. */
+  allowWithoutStock?: boolean
   onCancel: () => void
   /** `withTicket = false`: "Guardar sin ticket" (la venta se registra y descuenta stock igual). */
   onDone: (sale: CompletedSale, options: { withTicket: boolean }) => void
@@ -100,7 +103,7 @@ export function PaymentDialog({
       const params = {
         p_idempotency_key: idempotencyKey,
         p_cash_session_id: session.cash_session_id,
-        p_items: lines.map(toSaleItem),
+        p_items: toSaleItems(lines, allowWithoutStock),
         p_payments: plan.payments,
         p_notes: null,
       }

@@ -5,7 +5,19 @@ import { createFakeSupabase, fakeSession } from '../../test/fakeSupabase'
 import { renderApp } from '../../test/renderApp'
 import { DEFAULT_DISCOUNT_RULE } from '../../domain/quantity-discount'
 import { parseScaleLabel } from '../../domain/barcode'
-import { cartReducer, manualDifference, mixError, parseAmount, parseScanInput, priceCart, priceLine, toSaleItem, type CartProduct } from './cart'
+import {
+  cartQuantity,
+  cartReducer,
+  manualDifference,
+  mixError,
+  parseAmount,
+  parseScanInput,
+  priceCart,
+  priceLine,
+  toSaleItem,
+  toSaleItems,
+  type CartProduct,
+} from './cart'
 import { planPayments, type PaymentDraft } from './payment'
 import { pageRule, readTicketPaper, resetTicketPaperMemory } from './ticket-paper'
 
@@ -574,5 +586,76 @@ describe('caja: el PLU de la etiqueta reconoce el producto (§21)', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Producto de balanza' })
     await within(dialog).findByRole('button', { name: /Queso cremoso/ })
     expect(within(dialog).queryByRole('status')).not.toBeInTheDocument()
+  })
+})
+
+describe('caja: venta sin stock cargado (§24, P-80)', () => {
+  const yogur = YOGUR as CartProduct
+  const queso = QUESO as CartProduct
+
+  it('toSaleItems pide vender sin stock en los productos (no en las líneas libres); cartQuantity suma lista y balanza', () => {
+    let lines = cartReducer([], { type: 'add', product: yogur, quantity: 2 })
+    lines = cartReducer(lines, { type: 'addManual', product: queso, quantity: 0.25, total: 2250, barcode: null })
+    lines = cartReducer(lines, { type: 'addManual', product: queso, quantity: 0.5, total: 4500, barcode: null })
+    lines = cartReducer(lines, { type: 'addFree', description: 'Bolsa', vatRate: 21, quantity: 1, total: 100 })
+    const priced = priceCart(lines, DEFAULT_DISCOUNT_RULE).lines
+    expect(toSaleItems(priced, true).map((i) => 'allow_without_stock' in i && i.allow_without_stock)).toEqual([false, true, true, true])
+    expect(toSaleItems(priced, false).some((i) => 'allow_without_stock' in i)).toBe(false)
+    expect(cartQuantity(lines, QUESO.id)).toBe(0.75)
+    expect(cartQuantity(lines, YOGUR.id)).toBe(2)
+  })
+
+  it('avisa sin bloquear y la base recibe allow_without_stock', async () => {
+    const { fake, user } = setup()
+    // Un lote vigente con 1 u. y uno vencido con 5 (no cuenta).
+    fake.setTable('v_batch_status', [
+      { product_id: YOGUR.id, quantity_available: 1, expiry_status: 'expires_upcoming' },
+      { product_id: YOGUR.id, quantity_available: 5, expiry_status: 'expired' },
+    ])
+    fake.setRpcResult('register_sale', { id: 'sale-ns', sale_number: 40, total_amount: 1236.99, created_at: '2026-11-30T15:00:00Z' })
+    await enterSale(user)
+
+    await user.type(scanField(), '3*7790000000017{Enter}')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Yogur frutilla: sin stock cargado (hay 1). Se vende igual y queda anotado para el encargado.',
+    )
+    const cart = screen.getByRole('table', { name: 'Productos del carrito' })
+    expect(within(cart).getByText(/Sin stock cargado/)).toHaveTextContent('Sin stock cargado (hay 1)')
+
+    await user.type(scanField(), '{Enter}')
+    const dialog = await screen.findByRole('dialog', { name: 'Cobrar' })
+    await user.click(within(dialog).getByRole('button', { name: 'Confirmar venta' }))
+    await waitFor(() => expect(fake.rpc).toHaveBeenCalledOnce())
+    expect(fake.rpc.mock.calls[0]![1]).toMatchObject({
+      p_items: [{ product_id: YOGUR.id, quantity: 3, allow_without_stock: true }],
+    })
+  })
+
+  it('con stock suficiente no avisa', async () => {
+    const { fake, user } = setup()
+    fake.setTable('v_batch_status', [{ product_id: YOGUR.id, quantity_available: 10, expiry_status: 'no_expiry' }])
+    await enterSale(user)
+    await user.type(scanField(), '7790000000017{Enter}')
+    await screen.findByRole('table', { name: 'Productos del carrito' })
+    await waitFor(() => expect(fake.from).toHaveBeenCalledWith('v_batch_status'))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Sin stock cargado/)).not.toBeInTheDocument()
+  })
+
+  it('sin la migración: avisa que no se va a poder cobrar y no manda el campo', async () => {
+    const { fake, user } = setup()
+    fake.setTable('sale_items', null, { code: '42703', message: 'column sale_items.unstocked_quantity does not exist' })
+    fake.setTable('v_batch_status', [])
+    fake.setRpcResult('register_sale', null, { code: 'P0001', message: 'INSUFFICIENT_STOCK' })
+    await enterSale(user)
+    await user.type(scanField(), '7790000000017{Enter}')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Yogur frutilla: no hay stock cargado suficiente. La venta no se va a poder cobrar.',
+    )
+    await user.type(scanField(), '{Enter}')
+    const dialog = await screen.findByRole('dialog', { name: 'Cobrar' })
+    await user.click(within(dialog).getByRole('button', { name: 'Confirmar venta' }))
+    await waitFor(() => expect(fake.rpc).toHaveBeenCalledOnce())
+    expect((fake.rpc.mock.calls[0]![1] as { p_items: object[] }).p_items[0]).not.toHaveProperty('allow_without_stock')
   })
 })
