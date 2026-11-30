@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Versión | 0.14.2 (§22.6 contingencia con CAEA: base de datos y funciones implementadas sin desplegar, pantallas pendientes; §23 clientes y cuentas corrientes, implementada, con dos correcciones; §22 facturación electrónica ARCA; §21 PLU de balanza en productos, aprobada para implementar; §20 importe manual para productos de balanza y líneas libres, aprobada para implementar; convención de ruta de imágenes de productos, §5.5; propuesta: §18 datos del comercio para el ticket y §19 historial de precios y aumentos masivos; §17 ranking de productos vendidos, aprobada para implementar; rol Programador; ventas y caja §15 implementada en #65; descuentos y métricas §16 aprobada para implementar) |
+| Versión | 0.15.0 (§24 venta de productos sin stock cargado, propuesta; §22.6 contingencia con CAEA: base de datos y funciones implementadas sin desplegar, pantallas pendientes; §23 clientes y cuentas corrientes, implementada, con dos correcciones; §22 facturación electrónica ARCA; §21 PLU de balanza en productos, aprobada para implementar; §20 importe manual para productos de balanza y líneas libres, aprobada para implementar; convención de ruta de imágenes de productos, §5.5; propuesta: §18 datos del comercio para el ticket y §19 historial de precios y aumentos masivos; §17 ranking de productos vendidos, aprobada para implementar; rol Programador; ventas y caja §15 implementada en #65; descuentos y métricas §16 aprobada para implementar) |
 | Estado | **VIGENTE — EL BACKEND CONCUERDA CON OBSERVACIONES (v0.5.2, §14)** |
 | Alcance | Productos, lotes, vencimientos, stock y movimientos; ventas y caja (§15); descuentos por cantidad y métricas de ventas (§16); ranking de productos vendidos (§17); datos del comercio y aumentos de precios (§18 y §19, propuesta) |
 | Fuentes | `CLAUDE.md`, skills `supabase-database`, `inventory-domain`, `security-rls`, `testing-migrations`, `docs/RELEVAMIENTO_RESPUESTAS.md` |
@@ -1121,6 +1121,7 @@ volver a registrar la concordancia.
 | 0.14.0 | 2026-11-28 | **Propuesta** del backend (§22.6): contingencia con CAEA. Activación manual, emisión en un punto de venta propio, informe a ARCA y «sin movimiento»; tablas nuevas `fiscal_contingencies`, `arca_caea`, `arca_caea_reports`, `arca_caea_no_movement`, RPC, vista y códigos de error; preguntas P-76 a P-79. Sin implementar: no cambia la base ni las pantallas |
 | 0.14.1 | 2026-11-29 | §22.6, base de datos de la contingencia CAEA (`20261129100000_fiscal_caea.sql`): cuatro tablas, vista `v_arca_caea_status`, RPC `start_fiscal_contingency` y `end_fiscal_contingency`, funciones `fiscal_caea_*`; códigos nuevos `CONTINGENCY_ACTIVE`, `CAEA_SERIES_BLOCKED`, `CAEA_PERIOD_OPEN`, `CAEA_HAS_DOCUMENTS`; la activación exige un código vigente; respuestas del contador y del dueño (P-76 a P-79). Función y pantallas pendientes |
 | 0.14.2 | 2026-11-29 | §22.6, funciones de la contingencia CAEA: `arca-emitir` factura con CAEA durante la contingencia; función nueva `arca-caea` y su cron (informar, «sin movimiento», pedir el código); un CAE nunca enviado se descarta (`NOT_SENT`) antes de emitir con CAEA. Sin cambios en la base. Sin desplegar; sin probar contra ARCA; pantallas pendientes. Confirmado el plazo de 8 días corridos para informar (P-77) |
+| 0.15.0 | 2026-11-30 | **Propuesta** del frontend (§24), decidida por `efacelli`: vender y facturar un producto sin stock cargado con un aviso que no bloquea (P-80, reemplaza P-36). Campo opcional `allow_without_stock` en los ítems de `register_sale`; columna aditiva `sale_items.unstocked_quantity`; tabla `sale_item_stock_resolutions`, vista `v_unstocked_sale_items`, RPC `resolve_unstocked_sale_item` y códigos `SALE_ITEM_NOT_FOUND` e `INVALID_NOTE`. El stock nunca queda negativo |
 
 ---
 
@@ -1464,7 +1465,8 @@ En una transacción, en este orden:
    Crea un movimiento `sale` por lote usado, con `sale_item_id`,
    `operation_key = sales.id` y su propio `idempotency_key` generado por la
    base. Si el stock vendible no alcanza → `INSUFFICIENT_STOCK` (con el
-   producto en `DETAIL`) y **no se registra nada** (P-36).
+   producto en `DETAIL`) y **no se registra nada** (P-36). Desde v0.15.0 el ítem puede
+   pedir venderse igual (`allow_without_stock`, §24): lo que falta queda anotado y no hay error.
 6. **Pagos y redondeo del total (P-30).** La caja **sugiere** el total redondeado
    (`round_cash`, abajo) y el cajero puede cambiar el monto a cobrar. La base **no
    exige** el valor sugerido; solo valida (la RPC no recibe parámetros nuevos):
@@ -1596,7 +1598,7 @@ propuesta; todas resueltas):
 | P-33 | ¿Una caja la usa una sola persona por turno o se comparte? | Cualquier usuario activo vende en cualquier sesión abierta; cada venta registra quién vendió | Adoptada |
 | P-34 | ¿El empleado ve las ventas de otros? | No: solo las propias (§15.7). El encargado ve todas | Adoptada |
 | P-35 | Pesables con etiqueta de balanza | La venta recibe la cantidad en kg; leer la etiqueta es del frontend. Falta definir el campo de código de balanza por producto (§11) | Adoptada |
-| P-36 | Vender producto sin stock registrado | Se mantiene **sin stock negativo** (`INSUFFICIENT_STOCK`). Antes de usar la caja, el súper carga el stock real (inventario inicial con el lector). No hay excepción | Adoptada |
+| P-36 | Vender producto sin stock registrado | Se mantiene **sin stock negativo** (`INSUFFICIENT_STOCK`). Antes de usar la caja, el súper carga el stock real (inventario inicial con el lector). No hay excepción | **Reemplazada por P-80 (v0.15.0, §24)** |
 | P-37 | Tickets e impresión | Del frontend; el contrato aporta `sale_number`, ítems, pagos y vuelto | Adoptada |
 | P-38 | ¿Se vende de lotes vencidos? | No: los lotes vencidos no se venden (P-15) | Adoptada |
 | P-39 | Una compra de menos de la mitad del múltiplo (menos de $50) | **Decidida (efacelli):** se cobra exacta, sin redondear ($30 → $30, $49,99 → $49,99). Desde $50 rige la centena más cercana. Desaparece `CASH_AMOUNT_TOO_SMALL` | Adoptada |
@@ -2704,3 +2706,116 @@ Precisiones (v0.13.1, migración `20261125100000_customer_accounts_fixes.sql`):
 
 `CUSTOMER_NOT_FOUND`, `ACCOUNT_BLOCKED`, `CREDIT_LIMIT_EXCEEDED`, `ACCOUNT_PAYMENT_REQUIRED`,
 `ACCOUNT_CUSTOMER_REQUIRED`, `PAYMENT_EXCEEDS_BALANCE`, `PAYMENT_NOT_FOUND`.
+
+---
+
+## 24. Venta de productos sin stock cargado (v0.15.0, propuesta)
+
+### 24.1 Decisión (P-80)
+
+| # | Pregunta | Decisión | Estado |
+|---|---|---|---|
+| P-80 | ¿Se puede cobrar y facturar un producto que en Zahuy no tiene stock (o no alcanza)? | **Sí (`efacelli`, 2026-11-30).** La caja avisa y deja vender igual; **cualquier usuario activo**. El stock **nunca queda negativo**: se descuenta lo que haya en los lotes y lo que falta queda anotado como «vendido sin stock» para que el encargado lo regularice. Reemplaza P-36 | Decidida |
+
+Por qué así y no con stock negativo: todo stock pertenece a un lote con vencimiento y
+`quantity_available >= 0` (§3). Un saldo negativo obligaría a inventar un lote o a descontar
+del próximo ingreso sin saber de qué vencimiento era. El faltante anotado deja los lotes exactos
+y la venta completa.
+
+### 24.2 `register_sale`: campo opcional `allow_without_stock`
+
+Cada ítem **con producto** de `p_items` admite `allow_without_stock` (`boolean`, opcional).
+Sin el campo, o con cualquier valor que no sea el JSON `true`, todo sigue igual que hoy
+(`INSUFFICIENT_STOCK` si no alcanza). La firma no cambia; `register_account_sale` lo pasa tal cual.
+
+- **Con `true`:** el paso 5 de §15.6 descuenta FEFO **lo que haya** en los lotes utilizables
+  (los vencidos siguen sin venderse, P-15) y guarda el resto en `sale_items.unstocked_quantity`.
+  Si el stock alcanza, `unstocked_quantity = 0` y no se distingue de una venta normal.
+- Varias líneas del mismo producto se suman como siempre; el producto va «sin stock» si
+  **alguna** de sus líneas trae `true`.
+- Las líneas libres (§20.8) lo ignoran: nunca descuentan stock.
+- **Idempotencia:** el hash agrega `:s` al producto solo cuando trae `true`. Las llamadas
+  anteriores conservan su hash. Reintentar con `true` después de un `INSUFFICIENT_STOCK` con
+  la misma clave es válido: la venta rechazada no guardó nada.
+- Sin códigos de error nuevos en la venta.
+
+### 24.3 `sale_items.unstocked_quantity`
+
+| Columna | Tipo | Nulo | Default | Restricciones |
+|---|---|---|---|---|
+| `unstocked_quantity` | `numeric(12,3)` | no | `0` | `CHECK (unstocked_quantity >= 0 AND unstocked_quantity <= quantity)`; `CHECK (price_source <> 'free' OR unstocked_quantity = 0)` |
+
+Migración aditiva: las filas existentes quedan en `0` (default constante, no reescribe la tabla
+ni dispara el trigger append-only). **Consistencia de cada venta** (`check_sale_consistency`): el
+stock descontado de un ítem con producto es `quantity − unstocked_quantity` (antes, `quantity`).
+
+`void_sale` no cambia: devuelve a los lotes solo lo que se descontó. Lo vendido sin stock nunca
+salió de un lote, así que no vuelve a ninguno.
+
+### 24.4 Regularización
+
+**Tabla `sale_item_stock_resolutions`** (solo-agregado, una fila por ítem regularizado):
+
+| Columna | Tipo | Nulo | Default | Restricciones |
+|---|---|---|---|---|
+| `sale_item_id` | `uuid` | no | — | PK; FK `sale_items(id)` `ON DELETE RESTRICT` |
+| `resolved_at` | `timestamptz` | no | `now()` | — |
+| `resolved_by` | `uuid` | no | — | FK `profiles(id)` |
+| `note` | `text` | sí | — | `CHECK (note IS NULL OR length(note) BETWEEN 1 AND 200)` |
+
+RLS: lectura para encargado, dueño y programador (`private.is_manager_or_admin()`); sin
+escritura directa (solo la RPC). Sin `UPDATE`, `DELETE` ni `TRUNCATE`.
+
+**RPC `resolve_unstocked_sale_item(p_sale_item_id uuid, p_note text default null) → sale_item_stock_resolutions`.**
+Solo encargado, dueño y programador (`NOT_AUTHORIZED`). Marca el faltante como regularizado: el
+encargado ya cargó el ingreso o ajustó el stock con las pantallas de siempre. **No mueve stock.**
+`SALE_ITEM_NOT_FOUND` si el ítem no existe, no tiene faltante o su venta está anulada. Idempotente:
+si ya está regularizado devuelve la fila existente. `p_note` se recorta; vacía → `NULL`; más de
+200 caracteres → `INVALID_NOTE`.
+
+**Vista `v_unstocked_sale_items`** (`security_invoker`; filas solo para encargado, dueño y
+programador, filtro dentro de la vista). Una fila por ítem con `unstocked_quantity > 0` de una
+venta **no anulada**:
+
+| Columna | Tipo | Origen |
+|---|---|---|
+| `sale_item_id` | `uuid` | `sale_items.id` |
+| `sale_id` | `uuid` | `sales.id` |
+| `sale_number` | `bigint` | `sales.sale_number` |
+| `sold_at` | `timestamptz` | `sales.created_at` |
+| `sold_by_name` | `text` | `profiles.full_name` de `sales.created_by` |
+| `product_id` | `uuid` | `sale_items.product_id` |
+| `product_sku` | `text` | `sale_items.product_sku` |
+| `product_name` | `text` | `sale_items.product_name` |
+| `sale_unit` | `sale_unit` | `products.sale_unit` |
+| `quantity` | `numeric(12,3)` | `sale_items.quantity` |
+| `unstocked_quantity` | `numeric(12,3)` | `sale_items.unstocked_quantity` |
+| `resolved_at` | `timestamptz` | nulo si está pendiente |
+| `resolved_by_name` | `text` | nulo si está pendiente |
+| `resolution_note` | `text` | — |
+
+### 24.5 Caja (frontend)
+
+- Al agregar un producto, la caja consulta su stock vendible (lotes no vencidos). Si no alcanza
+  para la cantidad del carrito, **avisa** (texto, no solo color): «Sin stock cargado: se vende
+  igual y queda anotado para el encargado». No bloquea.
+- Todos los ítems con producto se envían con `allow_without_stock: true`: el aviso es la
+  confirmación (P-80) y la base anota cualquier faltante, aunque el stock haya cambiado entre el
+  aviso y el cobro.
+- Si la base todavía no tiene la columna, la caja no manda el campo y sigue como antes.
+- El encargado ve «Vendidos sin stock» (pendientes y regularizados) y marca cada uno.
+
+### 24.6 Pruebas que exige
+
+- Sin el campo: `INSUFFICIENT_STOCK` y nada registrado, como antes; mismo hash que antes.
+- Con `true` y stock 0: venta completa, `unstocked_quantity = quantity`, sin movimientos, lotes sin cambio.
+- Con `true` y stock parcial: descuenta todo lo utilizable FEFO, el resto en `unstocked_quantity`; la
+  consistencia diferida pasa.
+- Con `true` y solo lotes vencidos: no los toca; todo queda como faltante.
+- Con `true` y stock suficiente: `unstocked_quantity = 0`.
+- Línea libre con `true`: se ignora. Valor no booleano: se ignora.
+- Reintento idempotente con la misma clave; reintento con `true` tras un rechazo sin el campo.
+- `void_sale` de una venta con faltante: devuelve solo lo descontado; la fila sale de la vista.
+- `resolve_unstocked_sale_item`: empleado → `NOT_AUTHORIZED`; ítem sin faltante o venta anulada →
+  `SALE_ITEM_NOT_FOUND`; dos veces → la misma fila. La vista no devuelve filas al empleado.
+- Filas de `sale_items` anteriores: `unstocked_quantity = 0` y siguen consistentes.

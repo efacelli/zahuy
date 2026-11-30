@@ -92,7 +92,9 @@ insert into t_expected values
   ('fiscal_contingencies', false, false, false),
   ('arca_caea', false, false, false),
   ('arca_caea_reports', false, false, false),
-  ('arca_caea_no_movement', false, false, false);
+  ('arca_caea_no_movement', false, false, false),
+  -- Venta sin stock (v0.15): la regularización se escribe solo por RPC.
+  ('sale_item_stock_resolutions', false, false, false);
 
 select is(
   (select count(*)::int from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
@@ -181,7 +183,8 @@ select is(
         + (select count(*) from public.v_customer_account_movements)
         + (select count(*) from public.fiscal_contingencies) + (select count(*) from public.arca_caea)
         + (select count(*) from public.arca_caea_reports) + (select count(*) from public.arca_caea_no_movement)
-        + (select count(*) from public.v_arca_caea_status))::int,
+        + (select count(*) from public.v_arca_caea_status)
+        + (select count(*) from public.sale_item_stock_resolutions) + (select count(*) from public.v_unstocked_sale_items))::int,
   0, 'inactivo: no lee ninguna otra tabla ni vista (aunque su rol sea admin)'
 );
 select throws_ok(
