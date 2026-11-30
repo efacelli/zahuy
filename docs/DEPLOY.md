@@ -192,7 +192,7 @@ sí se restauraban bien.
 
 | Si la migración... | Hay que... |
 |---|---|
-| Crea una tabla nueva | Nada: la huella y el paso previo la toman solas. Toda tabla de `public` necesita una columna `id` (contrato §2.5) |
+| Crea una tabla nueva | Nada: la huella y el paso previo la toman solas. Toda tabla de `public` necesita clave primaria (la huella ordena por ella; lo controla `14_security_matrix`) |
 | **Siembra filas** en una tabla (por ejemplo los medios de pago o las cajas de la propuesta de ventas) | Agregar esa tabla a `v_seeded` en `supabase/scripts/restore-prepare.sql`. Si se olvida, el paso previo se detiene y avisa (no se pierde nada en silencio) |
 | Crea un bucket de Storage | Nada: el paso previo vacía los buckets (Storage tiene que estar vacío) |
 | Agrega un esquema fuera de `public`, `auth` o `storage` con datos | Agregarlo a la huella y al paso previo, y probar el ciclo completo |
