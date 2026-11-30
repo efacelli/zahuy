@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Versión | 0.15.0 (§24 venta de productos sin stock cargado, propuesta; §22.6 contingencia con CAEA: base de datos y funciones implementadas sin desplegar, pantallas pendientes; §23 clientes y cuentas corrientes, implementada, con dos correcciones; §22 facturación electrónica ARCA; §21 PLU de balanza en productos, aprobada para implementar; §20 importe manual para productos de balanza y líneas libres, aprobada para implementar; convención de ruta de imágenes de productos, §5.5; propuesta: §18 datos del comercio para el ticket y §19 historial de precios y aumentos masivos; §17 ranking de productos vendidos, aprobada para implementar; rol Programador; ventas y caja §15 implementada en #65; descuentos y métricas §16 aprobada para implementar) |
+| Versión | 0.15.1 (§15.6 reintento de `void_sale` en ventas sin movimientos; §24 venta de productos sin stock cargado, propuesta; §22.6 contingencia con CAEA: base de datos y funciones implementadas sin desplegar, pantallas pendientes; §23 clientes y cuentas corrientes, implementada, con dos correcciones; §22 facturación electrónica ARCA; §21 PLU de balanza en productos, aprobada para implementar; §20 importe manual para productos de balanza y líneas libres, aprobada para implementar; convención de ruta de imágenes de productos, §5.5; propuesta: §18 datos del comercio para el ticket y §19 historial de precios y aumentos masivos; §17 ranking de productos vendidos, aprobada para implementar; rol Programador; ventas y caja §15 implementada en #65; descuentos y métricas §16 aprobada para implementar) |
 | Estado | **VIGENTE — EL BACKEND CONCUERDA CON OBSERVACIONES (v0.5.2, §14)** |
 | Alcance | Productos, lotes, vencimientos, stock y movimientos; ventas y caja (§15); descuentos por cantidad y métricas de ventas (§16); ranking de productos vendidos (§17); datos del comercio y aumentos de precios (§18 y §19, propuesta) |
 | Fuentes | `CLAUDE.md`, skills `supabase-database`, `inventory-domain`, `security-rls`, `testing-migrations`, `docs/RELEVAMIENTO_RESPUESTAS.md` |
@@ -1122,6 +1122,7 @@ volver a registrar la concordancia.
 | 0.14.1 | 2026-11-29 | §22.6, base de datos de la contingencia CAEA (`20261129100000_fiscal_caea.sql`): cuatro tablas, vista `v_arca_caea_status`, RPC `start_fiscal_contingency` y `end_fiscal_contingency`, funciones `fiscal_caea_*`; códigos nuevos `CONTINGENCY_ACTIVE`, `CAEA_SERIES_BLOCKED`, `CAEA_PERIOD_OPEN`, `CAEA_HAS_DOCUMENTS`; la activación exige un código vigente; respuestas del contador y del dueño (P-76 a P-79). Función y pantallas pendientes |
 | 0.14.2 | 2026-11-29 | §22.6, funciones de la contingencia CAEA: `arca-emitir` factura con CAEA durante la contingencia; función nueva `arca-caea` y su cron (informar, «sin movimiento», pedir el código); un CAE nunca enviado se descarta (`NOT_SENT`) antes de emitir con CAEA. Sin cambios en la base. Sin desplegar; sin probar contra ARCA; pantallas pendientes. Confirmado el plazo de 8 días corridos para informar (P-77) |
 | 0.15.0 | 2026-11-30 | **Propuesta** del frontend (§24), decidida por `efacelli`: vender y facturar un producto sin stock cargado con un aviso que no bloquea (P-80, reemplaza P-36). Campo opcional `allow_without_stock` en los ítems de `register_sale`; columna aditiva `sale_items.unstocked_quantity`; tabla `sale_item_stock_resolutions`, vista `v_unstocked_sale_items`, RPC `resolve_unstocked_sale_item` y códigos `SALE_ITEM_NOT_FOUND` e `INVALID_NOTE`. El stock nunca queda negativo |
+| 0.15.1 | 2026-11-30 | **Corrección** del backend (§15.6): repetir `void_sale` con la misma clave devuelve la venta anulada también cuando no hubo movimientos de stock (solo líneas libres, o todo vendido sin stock). Tabla nueva `sale_voids` (`20261130110000_void_sale_retry.sql`). Sin cambios de firma, permisos de la RPC ni códigos de error |
 
 ---
 
@@ -1513,9 +1514,24 @@ clave devuelve la venta ya anulada). Solo se puede anular **mientras la sesión 
 caja de la venta siga abierta**; si ya se cerró → `CASH_SESSION_CLOSED` (la
 devolución posterior al cierre es de otra etapa, P-32).
 
-**Idempotencia:** la clave queda en `operation_key` de los movimientos compensatorios. Reintentar con
-la misma clave devuelve la venta ya anulada; anular una venta ya anulada con otra clave →
-`ALREADY_VOIDED`.
+**Idempotencia (v0.15.1):** la clave queda en `sale_voids` y en `operation_key` de los movimientos
+compensatorios, si los hay. Reintentar con la misma clave devuelve la venta ya anulada, también cuando la
+venta no descontó stock (solo líneas libres, §20.8, o todo vendido sin stock, §24); anular una venta ya
+anulada con otra clave → `ALREADY_VOIDED`; usar la clave de una anulación para anular otra venta →
+`IDEMPOTENCY_CONFLICT`. Las ventas anuladas antes de `20261130110000` no tienen fila: las que tienen
+movimientos se reconocen por ellos; las que no, siguen respondiendo `ALREADY_VOIDED`. Las demás RPC no
+consultan `sale_voids`.
+
+**Tabla `sale_voids`** (solo-agregado, una fila por venta anulada; la escribe solo `void_sale`):
+
+| Columna | Tipo | Null | Default | Restricciones / notas |
+|---|---|---|---|---|
+| `sale_id` | `uuid` | no | — | PK; FK `sales(id)` `ON DELETE RESTRICT` |
+| `idempotency_key` | `uuid` | no | — | `UNIQUE` (`sale_voids_idempotency_key_key`) |
+| `created_at` | `timestamptz` | no | `now()` | — |
+
+RLS: lectura para encargado, dueño y programador. Sin `INSERT`, `UPDATE` ni `DELETE` desde la app; sin
+`UPDATE`, `DELETE` ni `TRUNCATE` para nadie. La app no necesita leerla.
 
 Por cada movimiento `sale` de la venta crea un movimiento compensatorio
 `adjustment_in` al **mismo lote**, con `reverses_movement_id` (así sigue valiendo

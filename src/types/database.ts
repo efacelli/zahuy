@@ -791,6 +791,32 @@ isOneToOne: false
       referencedColumns: ["sale_id"]
     }
                   ]
+                },"sale_voids": {
+                  Row: {
+                    "created_at": string,"idempotency_key": string,"sale_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"idempotency_key": string,"sale_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"idempotency_key"?: string,"sale_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "sale_voids_sale_id_fkey"
+      columns: ["sale_id"]
+isOneToOne: true
+      referencedRelation: "sales"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "sale_voids_sale_id_fkey"
+      columns: ["sale_id"]
+isOneToOne: true
+      referencedRelation: "v_unstocked_sale_items"
+      referencedColumns: ["sale_id"]
+    }
+                  ]
                 },"sales": {
                   Row: {
                     "cash_session_id": string,"created_at": string,"created_by": string,"discount_total": number,"id": string,"idempotency_key": string,"net_amount": number,"notes": string | null,"request_hash": string,"rounding_amount": number,"rounding_multiple": number,"sale_number": number,"status": Database["public"]['Enums']["sale_status"],"total_amount": number,"vat_amount": number,"void_reason": string | null,"voided_at": string | null,"voided_by": string | null
