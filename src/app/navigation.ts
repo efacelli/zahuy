@@ -50,6 +50,13 @@ export const NAV_ITEMS: NavItem[] = [
     description: 'Qué pedir a cada proveedor para volver al stock mínimo.',
   },
   {
+    path: '/vendidos-sin-stock',
+    label: 'Vendidos sin stock',
+    icon: 'alerts',
+    description: 'Lo que la caja cobró sin stock cargado, para regularizar.',
+    permission: 'manageInventory',
+  },
+  {
     path: '/precios',
     label: 'Aumentos de precio',
     icon: 'trendUp',

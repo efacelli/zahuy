@@ -186,10 +186,13 @@ export function priceCart(lines: CartLine[], rule: DiscountRule): PricedCart {
   }
 }
 
-/** Ítem de `register_sale` (§15.6, §16.3 y §20.2). */
+/**
+ * Ítem de `register_sale` (§15.6, §16.3 y §20.2). `allow_without_stock` (§24, P-80): si el stock no alcanza, la base
+ * vende igual y anota el faltante para el encargado.
+ */
 export type SaleItemParam =
-  | { product_id: string; quantity: number; discount_percent: number }
-  | { product_id: string; quantity: number; discount_percent: 0; manual_line_total: number }
+  | { product_id: string; quantity: number; discount_percent: number; allow_without_stock?: true }
+  | { product_id: string; quantity: number; discount_percent: 0; manual_line_total: number; allow_without_stock?: true }
   | {
       product_id: null
       description: string
@@ -200,11 +203,27 @@ export type SaleItemParam =
     }
 
 export function toSaleItem(line: CartLine & Partial<LinePricing>): SaleItemParam {
+  return saleItem(line, false)
+}
+
+/** Los ítems del carrito para `register_sale`; con `allowWithoutStock`, los productos se venden aunque falte stock (§24). */
+export function toSaleItems(lines: (CartLine & Partial<LinePricing>)[], allowWithoutStock: boolean): SaleItemParam[] {
+  return lines.map((l) => saleItem(l, allowWithoutStock))
+}
+
+function saleItem(line: CartLine & Partial<LinePricing>, allowWithoutStock: boolean): SaleItemParam {
+  const withoutStock = allowWithoutStock ? { allow_without_stock: true as const } : {}
   switch (line.kind) {
     case 'product':
-      return { product_id: line.product.id, quantity: line.quantity, discount_percent: line.appliedPercent ?? 0 }
+      return { product_id: line.product.id, quantity: line.quantity, discount_percent: line.appliedPercent ?? 0, ...withoutStock }
     case 'manual':
-      return { product_id: line.product.id, quantity: line.quantity, discount_percent: 0, manual_line_total: line.manualTotal }
+      return {
+        product_id: line.product.id,
+        quantity: line.quantity,
+        discount_percent: 0,
+        manual_line_total: line.manualTotal,
+        ...withoutStock,
+      }
     case 'free':
       return {
         product_id: null,
@@ -215,6 +234,11 @@ export function toSaleItem(line: CartLine & Partial<LinePricing>): SaleItemParam
         manual_line_total: line.manualTotal,
       }
   }
+}
+
+/** Cantidad de un producto en el carrito, sumando sus líneas de lista y de balanza (lo que descuenta la base). */
+export function cartQuantity(lines: CartLine[], productId: string): number {
+  return roundQuantity(lines.reduce((sum, l) => (l.kind !== 'free' && l.product.id === productId ? sum + l.quantity : sum), 0))
 }
 
 /** ¿El carrito necesita las funciones de §20 en la base? */

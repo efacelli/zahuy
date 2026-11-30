@@ -237,6 +237,12 @@ isOneToOne: false
 isOneToOne: true
       referencedRelation: "sales"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "customer_account_charges_sale_id_fkey"
+      columns: ["sale_id"]
+isOneToOne: true
+      referencedRelation: "v_unstocked_sale_items"
+      referencedColumns: ["sale_id"]
     }
                   ]
                 },"customer_payments": {
@@ -433,6 +439,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "sales"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fiscal_documents_sale_id_fkey"
+      columns: ["sale_id"]
+isOneToOne: false
+      referencedRelation: "v_unstocked_sale_items"
+      referencedColumns: ["sale_id"]
     }
                   ]
                 },"fiscal_settings": {
@@ -659,16 +671,48 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
-                },"sale_items": {
+                },"sale_item_stock_resolutions": {
                   Row: {
-                    "catalog_line_total": number | null,"discount_amount": number,"discount_percent": number,"id": string,"line_total": number,"list_line_total": number,"net_amount": number,"price_source": string,"product_id": string | null,"product_name": string,"product_sku": string | null,"quantity": number,"sale_id": string,"suggested_discount_percent": number,"unit_cost_price": number | null,"unit_price_with_vat": number,"vat_amount": number,"vat_rate": number
+                    "note": string | null,"resolved_at": string,"resolved_by": string,"sale_item_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "catalog_line_total"?: number | null,"discount_amount"?: number,"discount_percent"?: number,"id"?: string,"line_total": number,"list_line_total": number,"net_amount": number,"price_source"?: string,"product_id"?: string | null,"product_name": string,"product_sku"?: string | null,"quantity": number,"sale_id": string,"suggested_discount_percent"?: number,"unit_cost_price"?: number | null,"unit_price_with_vat": number,"vat_amount": number,"vat_rate": number
+                    "note"?: string | null,"resolved_at"?: string,"resolved_by": string,"sale_item_id": string
                   }
                   Update: {
-                    "catalog_line_total"?: number | null,"discount_amount"?: number,"discount_percent"?: number,"id"?: string,"line_total"?: number,"list_line_total"?: number,"net_amount"?: number,"price_source"?: string,"product_id"?: string | null,"product_name"?: string,"product_sku"?: string | null,"quantity"?: number,"sale_id"?: string,"suggested_discount_percent"?: number,"unit_cost_price"?: number | null,"unit_price_with_vat"?: number,"vat_amount"?: number,"vat_rate"?: number
+                    "note"?: string | null,"resolved_at"?: string,"resolved_by"?: string,"sale_item_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "sale_item_stock_resolutions_resolved_by_fkey"
+      columns: ["resolved_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "sale_item_stock_resolutions_sale_item_id_fkey"
+      columns: ["sale_item_id"]
+isOneToOne: true
+      referencedRelation: "sale_items"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "sale_item_stock_resolutions_sale_item_id_fkey"
+      columns: ["sale_item_id"]
+isOneToOne: true
+      referencedRelation: "v_unstocked_sale_items"
+      referencedColumns: ["sale_item_id"]
+    }
+                  ]
+                },"sale_items": {
+                  Row: {
+                    "catalog_line_total": number | null,"discount_amount": number,"discount_percent": number,"id": string,"line_total": number,"list_line_total": number,"net_amount": number,"price_source": string,"product_id": string | null,"product_name": string,"product_sku": string | null,"quantity": number,"sale_id": string,"suggested_discount_percent": number,"unit_cost_price": number | null,"unit_price_with_vat": number,"unstocked_quantity": number,"vat_amount": number,"vat_rate": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "catalog_line_total"?: number | null,"discount_amount"?: number,"discount_percent"?: number,"id"?: string,"line_total": number,"list_line_total": number,"net_amount": number,"price_source"?: string,"product_id"?: string | null,"product_name": string,"product_sku"?: string | null,"quantity": number,"sale_id": string,"suggested_discount_percent"?: number,"unit_cost_price"?: number | null,"unit_price_with_vat": number,"unstocked_quantity"?: number,"vat_amount": number,"vat_rate": number
+                  }
+                  Update: {
+                    "catalog_line_total"?: number | null,"discount_amount"?: number,"discount_percent"?: number,"id"?: string,"line_total"?: number,"list_line_total"?: number,"net_amount"?: number,"price_source"?: string,"product_id"?: string | null,"product_name"?: string,"product_sku"?: string | null,"quantity"?: number,"sale_id"?: string,"suggested_discount_percent"?: number,"unit_cost_price"?: number | null,"unit_price_with_vat"?: number,"unstocked_quantity"?: number,"vat_amount"?: number,"vat_rate"?: number
                   }
                   Relationships: [
                     {
@@ -695,6 +739,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "sales"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "sale_items_sale_id_fkey"
+      columns: ["sale_id"]
+isOneToOne: false
+      referencedRelation: "v_unstocked_sale_items"
+      referencedColumns: ["sale_id"]
     }
                   ]
                 },"sale_payments": {
@@ -733,6 +783,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "sales"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "sale_payments_sale_id_fkey"
+      columns: ["sale_id"]
+isOneToOne: false
+      referencedRelation: "v_unstocked_sale_items"
+      referencedColumns: ["sale_id"]
     }
                   ]
                 },"sales": {
@@ -847,6 +903,12 @@ isOneToOne: true
 isOneToOne: false
       referencedRelation: "sale_items"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "stock_movements_sale_item_id_fkey"
+      columns: ["sale_item_id"]
+isOneToOne: false
+      referencedRelation: "v_unstocked_sale_items"
+      referencedColumns: ["sale_item_id"]
     }
                   ]
                 },"suppliers": {
@@ -1037,6 +1099,32 @@ isOneToOne: false
                   ComputedFields: never
                   Relationships: [
                     
+                  ]
+                },"v_unstocked_sale_items": {
+                  Row: {
+                    "product_id": string | null,"product_name": string,"product_sku": string | null,"quantity": number,"resolution_note": string | null,"resolved_at": string | null,"resolved_by_name": string | null,"sale_id": string,"sale_item_id": string,"sale_number": number,"sale_unit": Database["public"]['Enums']["sale_unit"] | null,"sold_at": string,"sold_by_name": string | null,"unstocked_quantity": number
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "sale_items_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: false
+      referencedRelation: "products"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "sale_items_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: false
+      referencedRelation: "v_product_list"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "sale_items_product_id_fkey"
+      columns: ["product_id"]
+isOneToOne: false
+      referencedRelation: "v_product_stock"
+      referencedColumns: ["product_id"]
+    }
                   ]
                 }
           }
@@ -1542,6 +1630,19 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "stock_movements"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"resolve_unstocked_sale_item":
+{ Args: { "p_note"?: string,"p_sale_item_id": string }; Returns: {
+              "note": string | null,
+"resolved_at": string,
+"resolved_by": string,
+"sale_item_id": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "sale_item_stock_resolutions"
         isOneToOne: true
         isSetofReturn: false
       } },

@@ -55,6 +55,8 @@ export const BUSINESS_ERROR_MESSAGES: Record<string, string> = {
   INVALID_PAYMENT: 'El pago no es válido: lo recibido en efectivo no puede ser menor que lo que se cobra.',
   INVALID_AMOUNT: 'El monto no es válido.',
   SALE_NOT_FOUND: 'La venta no existe o no está disponible.',
+  SALE_ITEM_NOT_FOUND: 'Ese producto vendido sin stock ya no está pendiente (no existe o la venta se anuló).',
+  INVALID_NOTE: 'La nota puede tener hasta 200 caracteres.',
   ALREADY_VOIDED: 'Esa venta ya estaba anulada.',
   INVALID_DISCOUNT: 'El descuento no es válido: tiene que estar entre 0 y el tope, con hasta 2 decimales.',
   INVALID_DATE_RANGE: 'El período no es válido: elegí fechas de hasta un año, con la de inicio antes que la de fin.',
