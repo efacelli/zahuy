@@ -10,9 +10,10 @@
 --
 -- Cubre SOLA todas las tablas del esquema public (también las que se agreguen en
 -- el futuro, como ventas y caja): no hay una lista que mantener. Cada tabla se
--- resume con el md5 de todas sus filas ordenadas por id. Por eso toda tabla de
--- public tiene que tener una columna id (contrato §2.5); si alguna no la tuviera,
--- el script falla a propósito en lugar de omitirla.
+-- resume con el md5 de todas sus filas ordenadas por su clave primaria (en casi
+-- todas es id; algunas tablas de solo-agregado usan otra). Por eso toda tabla de
+-- public tiene que tener clave primaria; si alguna no la tuviera, el script falla
+-- a propósito (columna "sin_clave_primaria") en lugar de omitirla.
 --
 -- Fecha y zona fija: el resumen incluye fechas, y su texto depende de la zona
 -- horaria de la sesión; se fija en UTC para que backup y restauración coincidan.
@@ -27,7 +28,14 @@ set timezone = 'UTC';
 select 'public.' || t.tablename as tabla,
        (xpath('/row/c/text()',
               query_to_xml(format('select count(*) as c from public.%I', t.tablename), false, true, '')))[1]::text::bigint as filas,
-       md5(query_to_xml(format('select * from public.%I order by id', t.tablename), false, false, '')::text) as resumen
+       md5(query_to_xml(format('select * from public.%I order by %s', t.tablename,
+             coalesce(
+               (select string_agg(quote_ident(a.attname), ', ' order by k.ord)
+                  from pg_index i
+                  cross join lateral unnest(i.indkey) with ordinality k(attnum, ord)
+                  join pg_attribute a on a.attrelid = i.indrelid and a.attnum = k.attnum
+                 where i.indrelid = format('public.%I', t.tablename)::regclass and i.indisprimary),
+               'sin_clave_primaria')), false, false, '')::text) as resumen
 from pg_tables t
 where t.schemaname = 'public'
 union all

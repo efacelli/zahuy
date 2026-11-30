@@ -16,6 +16,13 @@ select is(
     where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and not c.relrowsecurity),
   0, 'todas las tablas de public tienen RLS activada'
 );
+-- La huella del backup (supabase/scripts/backup-fingerprint.sql) ordena cada tabla por su clave primaria.
+select is(
+  (select count(*)::int from pg_class c
+    where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
+      and not exists (select 1 from pg_index i where i.indrelid = c.oid and i.indisprimary)),
+  0, 'todas las tablas de public tienen clave primaria'
+);
 select is(
   (select count(*)::int from pg_class c
     where c.relnamespace = 'public'::regnamespace and c.relkind = 'v'
