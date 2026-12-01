@@ -659,3 +659,108 @@ describe('caja: venta sin stock cargado (§24, P-80)', () => {
     expect((fake.rpc.mock.calls[0]![1] as { p_items: object[] }).p_items[0]).not.toHaveProperty('allow_without_stock')
   })
 })
+
+describe('caja: factura ARCA al cobrar (§22)', () => {
+  const INVOICE_DOC = {
+    id: 'doc-f',
+    sale_id: 'sale-f',
+    kind: 'invoice',
+    cbte_tipo: 1,
+    pto_vta: 11,
+    cbte_nro: 7,
+    environment: 'produccion',
+    status: 'authorized',
+    authorization_kind: 'CAE',
+    cae: '86461234567890',
+    cae_expires_on: '2026-12-11',
+    imp_total: 412.33,
+    imp_neto: 340.77,
+    imp_iva: 71.56,
+    iva_breakdown: [{ id: 5, rate: 21, base: 340.77, amount: 71.56 }],
+    receiver_doc_type: 80,
+    receiver_doc_number: '20000000001',
+    receiver_vat_condition_id: 1,
+    authorized_at: '2026-12-01T15:00:00Z',
+    created_at: '2026-12-01T15:00:00Z',
+  }
+
+  async function payDialog(user: ReturnType<typeof userEvent.setup>) {
+    await enterSale(user)
+    await user.type(scanField(), '7790000000017{Enter}')
+    await screen.findByRole('table', { name: 'Productos del carrito' })
+    await user.type(scanField(), '{Enter}')
+    return await screen.findByRole('dialog', { name: 'Cobrar' })
+  }
+
+  it('sin facturación activada no se ofrece elegir el comprobante', async () => {
+    const { user } = setup()
+    const dialog = await payDialog(user)
+    expect(within(dialog).queryByRole('group', { name: 'Comprobante' })).not.toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Guardar sin ticket' })).toBeInTheDocument()
+  })
+
+  it('factura A: valida el CUIT, cobra, emite sola y deja la factura para imprimir', async () => {
+    const { fake, user } = setup()
+    fake.setTable('fiscal_settings', [{ id: 'fs-1', environment: 'produccion', pto_vta: 11 }])
+    fake.setTable('fiscal_documents', [])
+    fake.setRpcResult('register_sale', { id: 'sale-f', sale_number: 50, total_amount: 412.33, created_at: '2026-12-01T15:00:00Z' })
+    fake.functions.invoke.mockImplementationOnce(async () => {
+      fake.setTable('fiscal_documents', [INVOICE_DOC])
+      return { data: { ok: true, status: 'authorized', inProgress: false, document: INVOICE_DOC }, error: null }
+    })
+    const dialog = await payDialog(user)
+
+    // Por defecto, ticket interno (P-64: se factura a pedido del cliente).
+    const choice = within(dialog).getByRole('group', { name: 'Comprobante' })
+    expect(within(choice).getByRole('button', { name: 'Ticket interno' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(within(choice).getByRole('button', { name: 'Factura (ARCA)' }))
+    expect(within(dialog).queryByRole('button', { name: 'Guardar sin ticket' })).not.toBeInTheDocument()
+
+    await user.click(within(dialog).getByLabelText(/Identificar al cliente/))
+    await user.selectOptions(within(dialog).getByLabelText(/Condición frente al IVA/), 'Responsable inscripto (Factura A)')
+    await user.type(within(dialog).getByLabelText(/^Número/), '123')
+    await user.click(within(dialog).getByRole('button', { name: 'Confirmar y facturar' }))
+    expect(await within(dialog).findByText('El CUIT tiene 11 dígitos, sin guiones.')).toBeInTheDocument()
+    expect(fake.rpc).not.toHaveBeenCalled()
+
+    await user.clear(within(dialog).getByLabelText(/^Número/))
+    await user.type(within(dialog).getByLabelText(/^Número/), '20000000001')
+    await user.click(within(dialog).getByRole('button', { name: 'Confirmar y facturar' }))
+    await waitFor(() => expect(fake.rpc).toHaveBeenCalledOnce())
+    expect((fake.rpc.mock.calls[0] as [string])[0]).toBe('register_sale')
+
+    const ticket = await screen.findByRole('dialog', { name: 'Venta n.º 50 registrada' })
+    await waitFor(() => expect(fake.functions.invoke).toHaveBeenCalledOnce())
+    const [name, options] = fake.functions.invoke.mock.calls[0] as [string, { body: Record<string, unknown> }]
+    expect(name).toBe('arca-emitir')
+    expect(options.body).toMatchObject({
+      action: 'invoice',
+      sale_id: 'sale-f',
+      receiver: { docType: 80, docNumber: '20000000001', vatConditionId: 1 },
+    })
+    expect(options.body.idempotency_key).toEqual(expect.any(String))
+
+    // Autorizada: se imprime la factura, no el ticket interno.
+    expect(await within(ticket).findByLabelText('Comprobante fiscal')).toBeInTheDocument()
+    await waitFor(() => expect(within(ticket).queryByText('NO VÁLIDO COMO FACTURA')).not.toBeInTheDocument())
+    expect(fake.functions.invoke).toHaveBeenCalledOnce()
+  })
+
+  it('si ARCA falla, la venta queda cobrada con el ticket interno y se puede reintentar', async () => {
+    const { fake, user } = setup()
+    fake.setTable('fiscal_settings', [{ id: 'fs-1', environment: 'produccion', pto_vta: 11 }])
+    fake.setTable('fiscal_documents', [])
+    fake.setRpcResult('register_sale', { id: 'sale-g', sale_number: 51, total_amount: 412.33, created_at: '2026-12-01T15:00:00Z' })
+    fake.setFunctionResult('arca-emitir', 503, { ok: false, code: 'TICKET_UNAVAILABLE' })
+    const dialog = await payDialog(user)
+    await user.click(within(dialog).getByRole('button', { name: 'Factura (ARCA)' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Confirmar y facturar' }))
+
+    const ticket = await screen.findByRole('dialog', { name: 'Venta n.º 51 registrada' })
+    expect(await within(ticket).findByText(/ARCA no está disponible/)).toBeInTheDocument()
+    expect(within(ticket).getByText('NO VÁLIDO COMO FACTURA')).toBeInTheDocument()
+    expect(within(ticket).getByRole('button', { name: 'Facturar…' })).toBeInTheDocument()
+    const options = fake.functions.invoke.mock.calls[0]![1] as { body: Record<string, unknown> }
+    expect(options.body.receiver).toBeUndefined()
+  })
+})
