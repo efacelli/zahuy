@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../components/ui/Button'
-import { FormField } from '../../components/ui/FormField'
 import { Icon } from '../../components/ui/Icon'
 import { useToast } from '../../components/ui/toast-context'
 import { formatDate } from '../../lib/dates'
@@ -16,10 +15,8 @@ import {
   caeaReportsKey,
   fetchActiveContingency,
   fetchCaeaReports,
-  DOC_TYPES,
   FISCAL_SETTINGS_KEY,
   FISCAL_STATUS_LABEL,
-  VAT_CONDITIONS,
   documentsKey,
   emitFiscalDocument,
   fetchFiscalSettings,
@@ -28,12 +25,14 @@ import {
   formatCbteNumber,
   EMPTY_RECEIVER,
   receiverError,
+  toReceiver,
   type EmitOutcome,
   type EmitRequest,
   type FiscalDocumentRow,
   type ReceiverForm,
 } from './billing-api'
 import { FiscalTicket, type FiscalTicketItem } from './FiscalTicket'
+import { ReceiverFields } from './ReceiverFields'
 import styles from './Billing.module.css'
 
 /** Cada cuántos segundos se vuelve a consultar un comprobante sin confirmar, y cuántas veces como máximo. */
@@ -50,11 +49,17 @@ export function BillingSection({
   saleId,
   saleStatus,
   items,
+  autoInvoice,
 }: {
   saleId: string
   saleStatus: 'completed' | 'voided'
   /** Detalle de la venta para el comprobante impreso. */
   items: FiscalTicketItem[]
+  /**
+   * Factura pedida al cobrar en la caja: se emite sola, una vez, con esta clave (un reintento no duplica el
+   * comprobante). Si falla, la venta queda cobrada y se puede volver a intentar desde acá o desde Ventas.
+   */
+  autoInvoice?: { key: string; receiver: ReceiverForm }
 }) {
   const client = useSupabase()
   const toast = useToast()
@@ -71,7 +76,7 @@ export function BillingSection({
 
   /** Qué formulario está abierto; la clave se genera al abrirlo para que un reintento no duplique el comprobante. */
   const [open, setOpen] = useState<{ action: EmitRequest['action']; key: string } | null>(null)
-  const [receiver, setReceiver] = useState<ReceiverForm>(EMPTY_RECEIVER)
+  const [receiver, setReceiver] = useState<ReceiverForm>(autoInvoice?.receiver ?? EMPTY_RECEIVER)
   const [formError, setFormError] = useState<string | null>(null)
   const [message, setMessage] = useState<{ tone: 'error' | 'info'; text: string } | null>(null)
 
@@ -133,6 +138,18 @@ export function BillingSection({
     return () => window.clearInterval(timer)
   }, [pendingKind, saleId, emitMutate])
 
+  // Factura pedida al cobrar: se envía una sola vez, cuando se sabe que está activada y que la venta no tiene otra.
+  const autoSent = useRef(false)
+  const settingsData = settings.data
+  const documentsData = documents.data
+  useEffect(() => {
+    if (!autoInvoice || autoSent.current || !settingsData || !documentsData) return
+    autoSent.current = true
+    if (settingsData.environment === 'off') return
+    if (documentsData.some((d) => d.kind === 'invoice' && LIVE.includes(d.status))) return
+    emitMutate({ action: 'invoice', sale_id: saleId, idempotency_key: autoInvoice.key, receiver: toReceiver(autoInvoice.receiver) })
+  }, [autoInvoice, settingsData, documentsData, saleId, emitMutate])
+
   /** Qué comprobante autorizado se muestra e imprime (por defecto, el último). */
   const [viewId, setViewId] = useState<string | null>(null)
 
@@ -162,9 +179,7 @@ export function BillingSection({
     setFormError(invalid)
     if (invalid) return
     const request: EmitRequest = { action: open.action, sale_id: saleId, idempotency_key: open.key }
-    if (open.action === 'invoice' && receiver.identify) {
-      request.receiver = { docType: receiver.docType, docNumber: receiver.docNumber.trim(), vatConditionId: receiver.vatConditionId }
-    }
+    if (open.action === 'invoice') request.receiver = toReceiver(receiver)
     setMessage(null)
     emit.mutate(request)
   }
@@ -210,6 +225,12 @@ export function BillingSection({
         </ul>
       )}
 
+      {!open && emit.isPending && !live && (
+        <p className={styles.info} role="status">
+          Pidiendo la autorización a ARCA…
+        </p>
+      )}
+
       {!open && live?.status === 'authorized' && !credit && (inContingency || caeaNotReported) && (
         <p className={styles.info} role="status">
           {inContingency
@@ -240,50 +261,7 @@ export function BillingSection({
 
       {open?.action === 'invoice' && (
         <div className={styles.form}>
-          <label>
-            <input type="checkbox" checked={receiver.identify} onChange={(e) => setReceiver({ ...receiver, identify: e.target.checked })} />{' '}
-            Identificar al cliente (si no, sale a consumidor final)
-          </label>
-          {receiver.identify && (
-            <div className={styles.fields}>
-              <FormField label="Condición frente al IVA" htmlFor="bill-vat">
-                <select
-                  id="bill-vat"
-                  className="select"
-                  value={receiver.vatConditionId}
-                  onChange={(e) => setReceiver({ ...receiver, vatConditionId: Number(e.target.value) })}
-                >
-                  {VAT_CONDITIONS.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.label} (Factura {c.factura})
-                    </option>
-                  ))}
-                </select>
-              </FormField>
-              <FormField label="Tipo de documento" htmlFor="bill-doctype">
-                <select
-                  id="bill-doctype"
-                  className="select"
-                  value={receiver.docType}
-                  onChange={(e) => setReceiver({ ...receiver, docType: Number(e.target.value) })}
-                >
-                  <option value={DOC_TYPES.CUIT}>CUIT</option>
-                  <option value={DOC_TYPES.DNI}>DNI</option>
-                </select>
-              </FormField>
-              <FormField label="Número" htmlFor="bill-docnumber" error={formError}>
-                <input
-                  id="bill-docnumber"
-                  className="input"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  aria-invalid={formError ? true : undefined}
-                  value={receiver.docNumber}
-                  onChange={(e) => setReceiver({ ...receiver, docNumber: e.target.value })}
-                />
-              </FormField>
-            </div>
-          )}
+          <ReceiverFields idPrefix="bill" value={receiver} onChange={setReceiver} error={formError} />
           <div className={styles.actions}>
             <Button onClick={() => setOpen(null)} disabled={emit.isPending}>
               Volver

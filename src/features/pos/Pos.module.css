@@ -535,3 +535,10 @@
 .cartScroll {
   overflow-x: auto;
 }
+
+/* Datos del cliente para la factura, dentro de «Cobrar». */
+.receiver {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}

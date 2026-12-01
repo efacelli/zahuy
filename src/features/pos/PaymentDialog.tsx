@@ -8,6 +8,9 @@ import { formatMoney } from '../../lib/format'
 import { toAppError } from '../../lib/errors'
 import { useSupabase } from '../../lib/supabase-context'
 import { usePermissions } from '../auth/useProfile'
+import { EMPTY_RECEIVER, FISCAL_SETTINGS_KEY, fetchFiscalSettings, receiverError, type ReceiverForm } from '../billing/billing-api'
+import { ReceiverFields } from '../billing/ReceiverFields'
+import { newIdempotencyKey } from '../../lib/idempotency'
 import { CUSTOMERS_KEY, fetchCustomers, registerAccountSale } from '../customers/customers-api'
 import { lineName, toSaleItems, type PricedCart } from './cart'
 import { planPayments, type PaymentDraft } from './payment'
@@ -15,7 +18,11 @@ import { fetchPaymentMethods, fetchRoundingMultiple, registerSale, type OpenSess
 import type { TicketLine } from './TicketBody'
 import styles from './Pos.module.css'
 
+/** Comprobante que se entrega al cobrar: el ticket interno (no fiscal, §15) o la factura de ARCA (§22). */
+export type ReceiptKind = 'internal' | 'invoice'
+
 export interface CompletedSale {
+  saleId: string
   saleNumber: number
   createdAt: string
   lines: TicketLine[]
@@ -25,6 +32,8 @@ export interface CompletedSale {
   payments: { name: string; amount: number }[]
   tendered: number | null
   change: number
+  /** Factura pedida al cobrar: la pantalla del ticket la emite sola con esta clave. */
+  invoice: { key: string; receiver: ReceiverForm } | null
 }
 
 const draftFor = (method: PaymentMethod): PaymentDraft => ({ method, amount: '', tendered: '', reference: '' })
@@ -61,6 +70,15 @@ export function PaymentDialog({
   const [overLimit, setOverLimit] = useState(false)
   const [allowOverLimit, setAllowOverLimit] = useState(false)
   const canAuthorize = usePermissions().manageCustomers
+  /** Factura ARCA al cobrar (§22): solo se ofrece si la facturación está activada. Por defecto, ticket interno (P-64). */
+  const fiscal = useQuery({ queryKey: FISCAL_SETTINGS_KEY, queryFn: () => fetchFiscalSettings(client), staleTime: 60_000 })
+  const canInvoice = Boolean(fiscal.data && fiscal.data.environment !== 'off')
+  const [receipt, setReceipt] = useState<ReceiptKind>('internal')
+  const [receiver, setReceiver] = useState<ReceiverForm>(EMPTY_RECEIVER)
+  /** Una clave por cobro: si se reintenta, `arca-emitir` no pide dos comprobantes. */
+  const [invoiceKey] = useState(newIdempotencyKey)
+  const invoicing = canInvoice && receipt === 'invoice'
+  const receiverProblem = invoicing ? receiverError(receiver) : null
 
   const cash = methods.data?.find((m) => m.is_cash)
   const current = drafts ?? (cash ? [draftFor(cash)] : [])
@@ -120,6 +138,7 @@ export function PaymentDialog({
       const cashPayment = plan.payments.find((p) => p.tendered_amount !== null)
       onDone(
         {
+          saleId: row.id,
           saleNumber: row.sale_number,
           createdAt: row.created_at,
           lines: lines.map((l) => ({
@@ -140,6 +159,7 @@ export function PaymentDialog({
           }),
           tendered: cashPayment?.tendered_amount ?? null,
           change: plan.change,
+          invoice: withTicket && invoicing ? { key: invoiceKey, receiver } : null,
         },
         { withTicket },
       )
@@ -158,7 +178,8 @@ export function PaymentDialog({
   function confirm(withTicket = true) {
     setServerError(null)
     setShowErrors(true)
-    if (errors.length === 0) sale.mutate(withTicket)
+    // Los datos del cliente solo cuentan si se factura (con «Guardar sin ticket» no hay comprobante).
+    if (errors.length === 0 && !(withTicket && receiverProblem)) sale.mutate(withTicket)
   }
 
   const cashDraft = current.find((d) => d.method.is_cash)
@@ -175,11 +196,13 @@ export function PaymentDialog({
           <Button onClick={onCancel} disabled={sale.isPending}>
             Volver al carrito
           </Button>
-          <Button disabled={sale.isPending || methods.isPending} onClick={() => confirm(false)}>
-            Guardar sin ticket
-          </Button>
+          {!invoicing && (
+            <Button disabled={sale.isPending || methods.isPending} onClick={() => confirm(false)}>
+              Guardar sin ticket
+            </Button>
+          )}
           <Button variant="primary" loading={sale.isPending} disabled={methods.isPending} onClick={() => confirm()}>
-            Confirmar venta
+            {invoicing ? 'Confirmar y facturar' : 'Confirmar venta'}
           </Button>
         </>
       }
@@ -345,6 +368,28 @@ export function PaymentDialog({
           <input type="checkbox" checked={allowOverLimit} onChange={(e) => setAllowOverLimit(e.target.checked)} />
           Autorizo esta venta por encima del límite (encargado o dueño)
         </label>
+      )}
+
+      {canInvoice && (
+        <fieldset className={styles.methods}>
+          <legend>Comprobante</legend>
+          <span className={styles.methodButtons}>
+            <Button variant={receipt === 'internal' ? 'primary' : 'secondary'} aria-pressed={receipt === 'internal'} onClick={() => setReceipt('internal')}>
+              Ticket interno
+            </Button>
+            <Button variant={receipt === 'invoice' ? 'primary' : 'secondary'} aria-pressed={receipt === 'invoice'} onClick={() => setReceipt('invoice')}>
+              Factura (ARCA)
+            </Button>
+          </span>
+          {fiscal.data?.environment === 'homologacion' && invoicing && (
+            <span className={styles.chargedHint}>Ambiente de prueba: la factura no tiene validez fiscal.</span>
+          )}
+        </fieldset>
+      )}
+      {invoicing && (
+        <div className={styles.receiver}>
+          <ReceiverFields idPrefix="pay-bill" value={receiver} onChange={setReceiver} error={showErrors ? receiverProblem : null} />
+        </div>
       )}
 
       {showErrors && errors.length > 0 && (

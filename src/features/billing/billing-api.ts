@@ -101,6 +101,11 @@ export function receiverError(form: ReceiverForm): string | null {
   return null
 }
 
+/** El receptor para `arca-emitir`, o undefined si sale a consumidor final. Validar antes con `receiverError`. */
+export function toReceiver(form: ReceiverForm): EmitRequest['receiver'] {
+  return form.identify ? { docType: form.docType, docNumber: form.docNumber.trim(), vatConditionId: form.vatConditionId } : undefined
+}
+
 /** null si la base todavía no tiene la facturación (la sección no se muestra). */
 const SETTINGS_BASE = 'id, environment, pto_vta, caea_pto_vta'
 const SETTINGS_ISSUER = 'issuer_name, issuer_tax_id, issuer_address, gross_income_number, activity_start_date'
