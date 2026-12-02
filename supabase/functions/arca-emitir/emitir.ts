@@ -170,10 +170,15 @@ export function resolveReceiver(input: EmitInput['receiver']): { receiver: Recei
 // Ticket de acceso (WSAA), guardado en la base
 // ---------------------------------------------------------------------------
 
-export async function getTicket(deps: Pick<EmitDeps, 'rpc'> & { arca: Pick<EmitDeps['arca'], 'login'> }, environment: string): Promise<TicketDeAcceso> {
+export async function getTicket(
+  deps: Pick<EmitDeps, 'rpc'> & { arca: Pick<EmitDeps['arca'], 'login'> },
+  environment: string,
+  /** Servicio de ARCA al que pertenece el ticket (cada uno tiene el suyo). Por defecto, el de facturación. */
+  service = 'wsfe',
+): Promise<TicketDeAcceso> {
   const rows = await deps.rpc<{ token: string; sign: string; expiration_time: string }[]>('fiscal_ticket_get', {
     p_environment: environment,
-    p_service: 'wsfe',
+    p_service: service,
   })
   const row = rows?.[0]
   if (row) return { token: row.token, sign: row.sign, generationTime: '', expirationTime: row.expiration_time }
@@ -189,7 +194,7 @@ export async function getTicket(deps: Pick<EmitDeps, 'rpc'> & { arca: Pick<EmitD
   }
   await deps.rpc('fiscal_ticket_save', {
     p_environment: environment,
-    p_service: 'wsfe',
+    p_service: service,
     p_token: ticket.token,
     p_sign: ticket.sign,
     p_generation_time: ticket.generationTime,
