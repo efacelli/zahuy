@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Versión | 0.16.0 (§25 datos del comprador en el comprobante fiscal, propuesta; §15.6 reintento de `void_sale` en ventas sin movimientos; §24 venta de productos sin stock cargado, propuesta; §22.6 contingencia con CAEA: base de datos y funciones implementadas sin desplegar, pantallas pendientes; §23 clientes y cuentas corrientes, implementada, con dos correcciones; §22 facturación electrónica ARCA; §21 PLU de balanza en productos, aprobada para implementar; §20 importe manual para productos de balanza y líneas libres, aprobada para implementar; convención de ruta de imágenes de productos, §5.5; propuesta: §18 datos del comercio para el ticket y §19 historial de precios y aumentos masivos; §17 ranking de productos vendidos, aprobada para implementar; rol Programador; ventas y caja §15 implementada en #65; descuentos y métricas §16 aprobada para implementar) |
+| Versión | 0.16.1 (§25 datos del comprador en el comprobante fiscal, propuesta; §15.6 reintento de `void_sale` en ventas sin movimientos; §24 venta de productos sin stock cargado, propuesta; §22.6 contingencia con CAEA: base de datos y funciones implementadas sin desplegar, pantallas pendientes; §23 clientes y cuentas corrientes, implementada, con dos correcciones; §22 facturación electrónica ARCA; §21 PLU de balanza en productos, aprobada para implementar; §20 importe manual para productos de balanza y líneas libres, aprobada para implementar; convención de ruta de imágenes de productos, §5.5; propuesta: §18 datos del comercio para el ticket y §19 historial de precios y aumentos masivos; §17 ranking de productos vendidos, aprobada para implementar; rol Programador; ventas y caja §15 implementada en #65; descuentos y métricas §16 aprobada para implementar) |
 | Estado | **VIGENTE — EL BACKEND CONCUERDA CON OBSERVACIONES (v0.5.2, §14)** |
 | Alcance | Productos, lotes, vencimientos, stock y movimientos; ventas y caja (§15); descuentos por cantidad y métricas de ventas (§16); ranking de productos vendidos (§17); datos del comercio y aumentos de precios (§18 y §19, propuesta) |
 | Fuentes | `CLAUDE.md`, skills `supabase-database`, `inventory-domain`, `security-rls`, `testing-migrations`, `docs/RELEVAMIENTO_RESPUESTAS.md` |
@@ -1124,6 +1124,7 @@ volver a registrar la concordancia.
 | 0.15.0 | 2026-11-30 | **Propuesta** del frontend (§24), decidida por `efacelli`: vender y facturar un producto sin stock cargado con un aviso que no bloquea (P-80, reemplaza P-36). Campo opcional `allow_without_stock` en los ítems de `register_sale`; columna aditiva `sale_items.unstocked_quantity`; tabla `sale_item_stock_resolutions`, vista `v_unstocked_sale_items`, RPC `resolve_unstocked_sale_item` y códigos `SALE_ITEM_NOT_FOUND` e `INVALID_NOTE`. El stock nunca queda negativo |
 | 0.15.1 | 2026-11-30 | **Corrección** del backend (§15.6): repetir `void_sale` con la misma clave devuelve la venta anulada también cuando no hubo movimientos de stock (solo líneas libres, o todo vendido sin stock). Tabla nueva `sale_voids` (`20261130110000_void_sale_retry.sql`). Sin cambios de firma, permisos de la RPC ni códigos de error |
 | 0.16.0 | 2026-12-02 | **Propuesta** del backend (§25), a pedido del dueño: traer los datos del comprador desde ARCA al ingresar su CUIT (`ws_sr_constancia_inscripcion`, función `arca-padron`) y guardarlos en el comprobante fiscal (`fiscal_documents.receiver_name` y `receiver_address`, nulables) para imprimirlos en la Factura A. Preguntas P-81 a P-85, para el contador y el dueño. Sin implementar: no cambia la base, las funciones ni las pantallas |
+| 0.16.1 | 2026-12-02 | §25: respuestas del contador a P-81 (la Factura A y la Factura B con comprador identificado deben llevar apellido y nombre o razón social y domicilio del comprador; la B a consumidor final sin identificar, no) y P-82 (condición sugerida: IVA activo → responsable inscripto, monotributo → monotributista, IVA exento → exento; si no es unívoco, la elige quien factura). Pregunta nueva P-86 sobre bloquear la emisión si faltan esos datos. Sigue sin implementar |
 
 ---
 
@@ -2902,7 +2903,10 @@ es una sugerencia y la decide quien factura (P-82).
   ambiente y servicio). Un solo ambiente por función (`ARCA_ENVIRONMENT`), el mismo certificado.
 - Responde **solo lo necesario** para la factura, nunca el XML crudo: `{ ok, found, cuit, personType, name, address, keyState,
   vat: { suggestedConditionId, basis } }`. `suggestedConditionId` es 1 (responsable inscripto) si el IVA figura activo, 6
-  (monotributo) si figura inscripto en monotributo, y `null` si no se puede decidir (P-82). `name` es «apellido nombre» o la razón
+  (monotributo) si figura inscripto en monotributo, 4 (IVA exento) si figura como exento, y `null` si no se puede decidir de manera
+  unívoca (sujeto no alcanzado, caso especial o información incompleta): ahí la condición la elige quien factura (P-82, respondida).
+  El identificador del impuesto «IVA exento» **no figura en el manual del servicio** (sí IVA = 30 y monotributo = 20): se toma de la
+  tabla de parámetros de ARCA (`ws_sr_padron_a100`) y se confirma en homologación antes de usarlo. `name` es «apellido nombre» o la razón
   social; `address`, «dirección, localidad, provincia (CP)».
 - Códigos: `INVALID_CUIT` (400), `PADRON_NOT_FOUND` (404: ARCA informa `errorConstancia`), `PADRON_NOT_AUTHORIZED` (503: el servicio
   no está autorizado para el certificado), `PADRON_UNAVAILABLE` (502/504: ARCA no responde) y `PADRON_RATE_LIMITED` (429, si se
@@ -2920,6 +2924,11 @@ es una sugerencia y la decide quien factura (P-82).
   al IVA, como hoy.
 - **Contingencia con CAEA (§22.6):** la consulta al padrón es independiente de la emisión. Si ARCA no responde, la caja sigue con carga
   manual.
+- **Datos obligatorios (P-81, respondida por el contador):** la **Factura A** y la **Factura B con el comprador identificado** deben
+  llevar apellido y nombre o razón social y domicilio del comprador, además de CUIT y condición frente al IVA. Esto vale también si el
+  comprador se identifica con **DNI** (sin consulta al padrón: se cargan a mano). La **Factura B a consumidor final sin identificar**
+  no los lleva. Las notas de crédito heredan los de la factura. Si el servidor debe **rechazar** la emisión cuando faltan
+  (`RECEIVER_DETAILS_REQUIRED`, 422) o solo avisar queda en P-86.
 - **Consumidor final (Factura B sin identificar):** no se consulta ni se guarda nada.
 - **Datos personales de terceros:** se guarda lo mínimo (nombre y domicilio fiscal que ya constan en el comprobante). No se guarda
   la respuesta completa, ni impuestos, ni actividades.
@@ -2928,11 +2937,12 @@ es una sugerencia y la decide quien factura (P-82).
 
 | ID | Pregunta | Propuesta | Estado |
 |---|---|---|---|
-| P-81 | ¿La Factura A impresa debe llevar nombre o razón social y domicilio del comprador? ¿Y la Factura B con CUIT o DNI identificado? | Imprimirlos siempre que estén cargados. En Factura A, pedirlos antes de emitir | Abierta (contador) |
-| P-82 | ¿Cómo se sugiere la condición frente al IVA a partir de los impuestos que informa el padrón? ¿Qué pasa con IVA exento, no alcanzado o impuestos que el manual no detalla? | IVA activo → 1; monotributo → 6; otro caso → sin sugerencia y elige quien factura. Nunca se envía a ARCA sin que se confirme | Abierta (contador) |
+| P-81 | ¿La Factura A impresa debe llevar nombre o razón social y domicilio del comprador? ¿Y la Factura B con CUIT o DNI identificado? | Imprimirlos siempre que estén cargados | **Respondida (contador, 2026-12-02):** sí en la Factura A; sí en la Factura B si el comprador está identificado (por ejemplo, con su CUIT); no si es consumidor final sin identificar |
+| P-82 | ¿Cómo se sugiere la condición frente al IVA a partir de los impuestos que informa el padrón? ¿Qué pasa con IVA exento, no alcanzado o impuestos que el manual no detalla? | IVA activo → 1; monotributo → 6; otro caso → sin sugerencia y elige quien factura. Nunca se envía a ARCA sin que se confirme | **Respondida (contador, 2026-12-02):** inscripto en IVA → responsable inscripto; monotributo → monotributista; IVA exento → exento; si no se puede determinar de manera unívoca (no alcanzados, casos especiales, información incompleta), no se asume y la elige quien factura |
 | P-83 | ¿Se limita o se registra quién consulta cuántos CUIT? | Por ahora sin tope ni registro; solo personal logueado y activo. Se agregaría un tope por persona y hora si hace falta | Abierta (dueño) |
 | P-84 | ¿Cuánto tiempo se conservan el nombre y el domicilio de compradores en `fiscal_documents` y en `audit_log`? | Lo que dure el comprobante: la factura debe conservarse por normativa fiscal y no se borra (§2.6) | Abierta (dueño y contador) |
 | P-85 | ¿Se autoriza el servicio en homologación y en producción para los certificados actuales? | Sí, en el Administrador de Relaciones, un ambiente a la vez | Abierta (dueño) |
+| P-86 | Si falta nombre o domicilio en una Factura A o en una B con comprador identificado, ¿el servidor rechaza la emisión o solo avisa la caja? | Rechazar (`RECEIVER_DETAILS_REQUIRED`, 422), con carga manual siempre posible. Cambia el comportamiento actual de la B con DNI, que hoy se emite sin esos datos | Abierta (dueño) |
 
 ### 25.7 Pruebas que se exigirán
 
@@ -2942,7 +2952,8 @@ es una sugerencia y la decide quien factura (P-82).
 - Función con ARCA simulado: CUIT inválido; persona física y jurídica; IVA activo, monotributo y sin sugerencia; CUIT inexistente
   (`errorConstancia`); CUIT inactivo; servicio no autorizado; ARCA caído o con respuesta cortada; usuario sin sesión e inactivo; la
   respuesta no contiene el XML crudo ni datos de impuestos; los registros no incluyen CUIT ni nombres.
-- Emisión: Factura A con y sin nombre y domicilio; nota de crédito que hereda los datos; reintento con la misma clave sin duplicar;
+- Emisión: Factura A con y sin nombre y domicilio (según P-86, rechazo o aviso); Factura B con CUIT o DNI identificado con y sin esos datos;
+  Factura B a consumidor final sin identificar, sin ellos; nota de crédito que hereda los datos; reintento con la misma clave sin duplicar;
   contingencia con CAEA.
 - Homologación (nunca producción para empezar): consulta con CUIT de prueba que figuren en el padrón de testing, con los XML
   guardados fuera del repositorio.
