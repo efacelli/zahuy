@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Versión | 0.15.1 (§15.6 reintento de `void_sale` en ventas sin movimientos; §24 venta de productos sin stock cargado, propuesta; §22.6 contingencia con CAEA: base de datos y funciones implementadas sin desplegar, pantallas pendientes; §23 clientes y cuentas corrientes, implementada, con dos correcciones; §22 facturación electrónica ARCA; §21 PLU de balanza en productos, aprobada para implementar; §20 importe manual para productos de balanza y líneas libres, aprobada para implementar; convención de ruta de imágenes de productos, §5.5; propuesta: §18 datos del comercio para el ticket y §19 historial de precios y aumentos masivos; §17 ranking de productos vendidos, aprobada para implementar; rol Programador; ventas y caja §15 implementada en #65; descuentos y métricas §16 aprobada para implementar) |
+| Versión | 0.16.0 (§25 datos del comprador en el comprobante fiscal, propuesta; §15.6 reintento de `void_sale` en ventas sin movimientos; §24 venta de productos sin stock cargado, propuesta; §22.6 contingencia con CAEA: base de datos y funciones implementadas sin desplegar, pantallas pendientes; §23 clientes y cuentas corrientes, implementada, con dos correcciones; §22 facturación electrónica ARCA; §21 PLU de balanza en productos, aprobada para implementar; §20 importe manual para productos de balanza y líneas libres, aprobada para implementar; convención de ruta de imágenes de productos, §5.5; propuesta: §18 datos del comercio para el ticket y §19 historial de precios y aumentos masivos; §17 ranking de productos vendidos, aprobada para implementar; rol Programador; ventas y caja §15 implementada en #65; descuentos y métricas §16 aprobada para implementar) |
 | Estado | **VIGENTE — EL BACKEND CONCUERDA CON OBSERVACIONES (v0.5.2, §14)** |
 | Alcance | Productos, lotes, vencimientos, stock y movimientos; ventas y caja (§15); descuentos por cantidad y métricas de ventas (§16); ranking de productos vendidos (§17); datos del comercio y aumentos de precios (§18 y §19, propuesta) |
 | Fuentes | `CLAUDE.md`, skills `supabase-database`, `inventory-domain`, `security-rls`, `testing-migrations`, `docs/RELEVAMIENTO_RESPUESTAS.md` |
@@ -1123,6 +1123,7 @@ volver a registrar la concordancia.
 | 0.14.2 | 2026-11-29 | §22.6, funciones de la contingencia CAEA: `arca-emitir` factura con CAEA durante la contingencia; función nueva `arca-caea` y su cron (informar, «sin movimiento», pedir el código); un CAE nunca enviado se descarta (`NOT_SENT`) antes de emitir con CAEA. Sin cambios en la base. Sin desplegar; sin probar contra ARCA; pantallas pendientes. Confirmado el plazo de 8 días corridos para informar (P-77) |
 | 0.15.0 | 2026-11-30 | **Propuesta** del frontend (§24), decidida por `efacelli`: vender y facturar un producto sin stock cargado con un aviso que no bloquea (P-80, reemplaza P-36). Campo opcional `allow_without_stock` en los ítems de `register_sale`; columna aditiva `sale_items.unstocked_quantity`; tabla `sale_item_stock_resolutions`, vista `v_unstocked_sale_items`, RPC `resolve_unstocked_sale_item` y códigos `SALE_ITEM_NOT_FOUND` e `INVALID_NOTE`. El stock nunca queda negativo |
 | 0.15.1 | 2026-11-30 | **Corrección** del backend (§15.6): repetir `void_sale` con la misma clave devuelve la venta anulada también cuando no hubo movimientos de stock (solo líneas libres, o todo vendido sin stock). Tabla nueva `sale_voids` (`20261130110000_void_sale_retry.sql`). Sin cambios de firma, permisos de la RPC ni códigos de error |
+| 0.16.0 | 2026-12-02 | **Propuesta** del backend (§25), a pedido del dueño: traer los datos del comprador desde ARCA al ingresar su CUIT (`ws_sr_constancia_inscripcion`, función `arca-padron`) y guardarlos en el comprobante fiscal (`fiscal_documents.receiver_name` y `receiver_address`, nulables) para imprimirlos en la Factura A. Preguntas P-81 a P-85, para el contador y el dueño. Sin implementar: no cambia la base, las funciones ni las pantallas |
 
 ---
 
@@ -2835,3 +2836,123 @@ venta **no anulada**:
 - `resolve_unstocked_sale_item`: empleado → `NOT_AUTHORIZED`; ítem sin faltante o venta anulada →
   `SALE_ITEM_NOT_FOUND`; dos veces → la misma fila. La vista no devuelve filas al empleado.
 - Filas de `sale_items` anteriores: `unstocked_quantity = 0` y siguen consistentes.
+
+---
+
+## 25. Datos del comprador en el comprobante fiscal (v0.16.0, propuesta)
+
+> **Propuesta del backend, a pedido del dueño (2026-12-02). No está implementada: no cambia la base, las funciones ni las pantallas.**
+> El comercio venía imprimiendo la Factura A con el nombre o razón social, el domicilio, el CUIT y la condición frente al IVA del
+> comprador (sistema anterior). Hoy el comprobante de Zahuy solo trae el CUIT y la condición. Se propone que, al ingresar un CUIT,
+> el sistema traiga los datos de ARCA, el empleado los confirme o corrija, y el comprobante los imprima.
+
+### 25.1 Qué se propone
+
+1. **Consulta a ARCA.** Una función nueva, `arca-padron`, consulta el servicio de **constancia de inscripción** de ARCA
+   (`ws_sr_constancia_inscripcion`, antes «Padrón A5») por el CUIT del comprador y devuelve nombre o razón social, domicilio
+   fiscal, estado de la clave y, como **sugerencia**, la condición frente al IVA.
+2. **Guardar en el comprobante.** Dos columnas nuevas, nulables, en `fiscal_documents`: `receiver_name` y `receiver_address`. Sirven
+   para reimprimir la factura tal como se emitió aunque cambie el padrón. **No se envían a ARCA**: WSFEv1 solo recibe tipo y número de
+   documento y condición frente al IVA (§22.3). Son una copia informativa que confirmó quien cobra.
+3. **Pantalla (`efacelli`).** Al completar un CUIT válido, la caja ofrece «Traer datos» (o lo hace sola al terminar de escribir); los
+   campos quedan editables y, si ARCA no responde o no encuentra el CUIT, se cargan a mano. El comprobante imprime nombre, CUIT,
+   condición frente al IVA y domicilio del comprador.
+4. **Notas de crédito.** Heredan nombre y domicilio de la factura que anulan, igual que hoy heredan el documento y la condición (§22.5).
+
+### 25.2 Servicio de ARCA
+
+Fuente: manual del desarrollador **V.4.1** (2026-02-27), <https://www.afip.gob.ar/ws/WSCI/manual_ws_sr_ws_constancia_inscripcion.pdf>.
+
+| Dato | Valor según el manual |
+|---|---|
+| ID del servicio (WSAA) | `ws_sr_constancia_inscripcion` |
+| WSDL de homologación | `https://awshomo.arca.gob.ar/sr-padron/webservices/personaServiceA5?WSDL` |
+| WSDL de producción | `https://aws.arca.gob.ar/sr-padron/webservices/personaServiceA5?WSDL` |
+| Método | `getPersona_v2(token, sign, cuitRepresentada, idPersona)`; `idPersona` es el CUIT consultado y `cuitRepresentada` debe figurar en el token |
+| Respuesta | `datosGenerales` (`tipoPersona` FISICA o JURIDICA, `nombre` y `apellido` o `razonSocial`, `estadoClave` ACTIVO o INACTIVO, `domicilioFiscal` con `direccion`, `localidad`, `descripcionProvincia` y `codPostal`), `datosRegimenGeneral.impuesto` (por ejemplo IVA es `idImpuesto` 30, con `estadoImpuesto` `AC` si está activo), `datosMonotributo` y `errorConstancia` cuando el CUIT no existe |
+| Alcance | CUIT, CUIL o CDI. **No sirve para DNI** |
+| Autorización | Cada servicio se autoriza aparte para el CUIT y el ambiente. Ticket de acceso propio por servicio y ambiente |
+| Soporte | `sri@arca.gob.ar`, con el ID del servicio y el ambiente en el asunto y los XML de pedido y respuesta adjuntos |
+
+El manual **no entrega la condición frente al IVA ya resuelta**: solo los impuestos en los que está inscripto. Por eso la condición
+es una sugerencia y la decide quien factura (P-82).
+
+### 25.3 Cambios en la base (aditivos)
+
+- `fiscal_documents.receiver_name text` y `receiver_address text`, **nulos** por defecto: los comprobantes existentes quedan sin nombre
+  ni domicilio y se siguen imprimiendo como hasta ahora. Restricciones: `length(trim(...))` entre 1 y 100 el nombre y entre 1 y 160 el
+  domicilio, sin saltos de línea. Se escriben **al crear** el comprobante; un comprobante autorizado o rechazado sigue sin poder editarse
+  (`FISCAL_DOCUMENT_IMMUTABLE`).
+- `fiscal_begin` y `fiscal_caea_emit` (solo `service_role`) ganan dos parámetros **opcionales al final**, `p_receiver_name` y
+  `p_receiver_address` (por defecto nulos). Las llamadas actuales de `arca-emitir` siguen valiendo sin cambios, porque PostgREST
+  llama por nombre de parámetro: no hace falta desplegar base y función a la vez (expandir-migrar-contraer). Se recrean con los mismos
+  permisos. Tocar la firma de funciones en uso es el punto delicado de la migración y se prueba con comprobantes preexistentes.
+- `fiscal_documents` está auditada (`audit_log` guarda la fila completa): **el nombre y el domicilio también quedarán en la
+  auditoría**. Ver P-84.
+- Sin tablas nuevas. Una tabla de consultas se evaluaría solo si se aprueba el registro de P-83.
+- El comprobante pendiente que ya existe antes de la migración (si lo hubiera) queda sin nombre ni domicilio, como todos los anteriores.
+
+### 25.4 Función `arca-padron`
+
+`POST { "cuit": "<11 dígitos>" }` con la sesión de la persona que factura (JWT). Como `arca-emitir`:
+
+- Rechaza sin sesión (`NOT_AUTHENTICATED`) y a un usuario inactivo (`NOT_AUTHORIZED`).
+- Valida el CUIT (11 dígitos y dígito verificador) antes de llamar a ARCA (`INVALID_CUIT`).
+- Pide el ticket de acceso del servicio `ws_sr_constancia_inscripcion` y lo guarda como el de `wsfe` (`fiscal_ticket_*`, por
+  ambiente y servicio). Un solo ambiente por función (`ARCA_ENVIRONMENT`), el mismo certificado.
+- Responde **solo lo necesario** para la factura, nunca el XML crudo: `{ ok, found, cuit, personType, name, address, keyState,
+  vat: { suggestedConditionId, basis } }`. `suggestedConditionId` es 1 (responsable inscripto) si el IVA figura activo, 6
+  (monotributo) si figura inscripto en monotributo, y `null` si no se puede decidir (P-82). `name` es «apellido nombre» o la razón
+  social; `address`, «dirección, localidad, provincia (CP)».
+- Códigos: `INVALID_CUIT` (400), `PADRON_NOT_FOUND` (404: ARCA informa `errorConstancia`), `PADRON_NOT_AUTHORIZED` (503: el servicio
+  no está autorizado para el certificado), `PADRON_UNAVAILABLE` (502/504: ARCA no responde) y `PADRON_RATE_LIMITED` (429, si se
+  aprueba P-83). Ningún código lleva datos de la persona.
+- **No guarda nada** por sí sola y **no registra** el CUIT consultado ni el resultado en los registros de la función (los ven quienes
+  administran el proyecto). Un CUIT **inactivo** se informa (`keyState`) para que la caja lo avise; no se bloquea la venta.
+- La emisión (`arca-emitir`) acepta `receiver.name` y `receiver.address` opcionales, los valida (largo y sin saltos de línea) y llama
+  a `fiscal_begin` (o `fiscal_caea_emit`, §22.6) al crear el comprobante. **La función de emisión no vuelve a consultar el padrón**:
+  lo impreso es lo que confirmó quien cobra.
+
+### 25.5 Reglas y límites
+
+- **Solo CUIT/CUIL.** Con DNI no hay consulta: nombre y domicilio se cargan a mano si se quieren imprimir (P-81).
+- **Es una ayuda, no una validación fiscal:** lo que ARCA valida al emitir sigue siendo tipo y número de documento y condición frente
+  al IVA, como hoy.
+- **Contingencia con CAEA (§22.6):** la consulta al padrón es independiente de la emisión. Si ARCA no responde, la caja sigue con carga
+  manual.
+- **Consumidor final (Factura B sin identificar):** no se consulta ni se guarda nada.
+- **Datos personales de terceros:** se guarda lo mínimo (nombre y domicilio fiscal que ya constan en el comprobante). No se guarda
+  la respuesta completa, ni impuestos, ni actividades.
+
+### 25.6 Preguntas abiertas
+
+| ID | Pregunta | Propuesta | Estado |
+|---|---|---|---|
+| P-81 | ¿La Factura A impresa debe llevar nombre o razón social y domicilio del comprador? ¿Y la Factura B con CUIT o DNI identificado? | Imprimirlos siempre que estén cargados. En Factura A, pedirlos antes de emitir | Abierta (contador) |
+| P-82 | ¿Cómo se sugiere la condición frente al IVA a partir de los impuestos que informa el padrón? ¿Qué pasa con IVA exento, no alcanzado o impuestos que el manual no detalla? | IVA activo → 1; monotributo → 6; otro caso → sin sugerencia y elige quien factura. Nunca se envía a ARCA sin que se confirme | Abierta (contador) |
+| P-83 | ¿Se limita o se registra quién consulta cuántos CUIT? | Por ahora sin tope ni registro; solo personal logueado y activo. Se agregaría un tope por persona y hora si hace falta | Abierta (dueño) |
+| P-84 | ¿Cuánto tiempo se conservan el nombre y el domicilio de compradores en `fiscal_documents` y en `audit_log`? | Lo que dure el comprobante: la factura debe conservarse por normativa fiscal y no se borra (§2.6) | Abierta (dueño y contador) |
+| P-85 | ¿Se autoriza el servicio en homologación y en producción para los certificados actuales? | Sí, en el Administrador de Relaciones, un ambiente a la vez | Abierta (dueño) |
+
+### 25.7 Pruebas que se exigirán
+
+- Base: columnas nuevas nulas en los comprobantes existentes y sin cambios en sus huellas (con `backup-fingerprint.sql`); `fiscal_begin` y `fiscal_caea_emit` con y sin los
+  parámetros nuevos (llamada con la firma actual incluida), con datos inválidos rechazados (largo, saltos de línea) y solo con
+  `service_role`; autorizados y rechazados siguen inmutables; `anon` y `authenticated` sin acceso; matriz de seguridad.
+- Función con ARCA simulado: CUIT inválido; persona física y jurídica; IVA activo, monotributo y sin sugerencia; CUIT inexistente
+  (`errorConstancia`); CUIT inactivo; servicio no autorizado; ARCA caído o con respuesta cortada; usuario sin sesión e inactivo; la
+  respuesta no contiene el XML crudo ni datos de impuestos; los registros no incluyen CUIT ni nombres.
+- Emisión: Factura A con y sin nombre y domicilio; nota de crédito que hereda los datos; reintento con la misma clave sin duplicar;
+  contingencia con CAEA.
+- Homologación (nunca producción para empezar): consulta con CUIT de prueba que figuren en el padrón de testing, con los XML
+  guardados fuera del repositorio.
+- Migración con comprobantes preexistentes en una base descartable: nada cambia.
+
+### 25.8 Plan
+
+1. Aprobar esta propuesta (`efacelli`) y responder P-81 a P-85.
+2. El dueño autoriza el servicio en **homologación** (pasos a confirmar con el manual de ARCA en ese momento).
+3. Backend: migración, funciones y pruebas con ARCA simulado; después prueba en staging contra homologación.
+4. Frontend (`efacelli`): «Traer datos» en la caja y en el detalle de la venta, y el comprobante con nombre y domicilio.
+5. Producción, con orden expresa del dueño: backup verificado, autorizar el servicio en producción, aplicar la migración, desplegar
+   la función y probar con un CUIT real. Mismo orden que §22 (§9.3 de `docs/DEPLOY.md`).
