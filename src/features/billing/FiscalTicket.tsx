@@ -139,11 +139,8 @@ export function FiscalTicket({
             </tr>
           )}
         </tbody>
-        <tfoot>
-          <tr>
-            <th scope="row">Total</th>
-            <td className={posStyles.num}>{formatMoney(doc.imp_total)}</td>
-          </tr>
+        {/* El total va en la última fila, debajo del neto y del IVA (como el comprobante del sistema anterior). */}
+        <tfoot className={posStyles.totalLast}>
           {isA ? (
             <>
               <tr>
@@ -169,6 +166,10 @@ export function FiscalTicket({
               </tr>
             </>
           )}
+          <tr className={posStyles.totalRow}>
+            <th scope="row">Total</th>
+            <td className={posStyles.num}>{formatMoney(doc.imp_total)}</td>
+          </tr>
         </tfoot>
       </table>
       <p className={styles.fiscalCae}>
