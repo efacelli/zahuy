@@ -65,6 +65,9 @@ export type FiscalDocument = {
 
 export type Receiver = { docType: number; docNumber: string; vatConditionId: number }
 
+/** Nombre o razón social y domicilio del comprador, tal como se imprimen (§25). No se envían a ARCA. */
+export type ReceiverDetails = { name: string | null; address: string | null }
+
 export interface EmitDeps {
   settings(): Promise<{ environment: string; pto_vta: number | null }>
   /** Importe cobrado de la venta (total + redondeo): para exigir identificación desde el umbral. */
@@ -75,6 +78,8 @@ export interface EmitDeps {
   contingencyActive(environment: string): Promise<boolean>
   /** Si la venta ya tiene una nota de crédito viva (pendiente, sin confirmar o autorizada). */
   hasLiveCreditNote(saleId: string): Promise<boolean>
+  /** Nombre y domicilio guardados del comprador de un comprobante (§25), o null si no tiene. */
+  findReceiverDetails(documentId: string): Promise<ReceiverDetails | null>
   rpc<T>(name: string, args: Record<string, unknown>): Promise<T>
   /** Ambiente que sirve esta instancia de la función. */
   environment: ArcaEnvironment
@@ -106,7 +111,8 @@ export type EmitInput = {
   saleId: string
   idempotencyKey: string
   createdBy: string
-  receiver?: { docType?: number; docNumber?: string; vatConditionId?: number }
+  /** `name` y `address` son opcionales (§25): la caja los trae del padrón o los carga a mano. */
+  receiver?: { docType?: number; docNumber?: string; vatConditionId?: number; name?: string; address?: string }
 }
 
 /** Lo que se devuelve al cliente: nunca incluye cuerpos de solicitud/respuesta ni secretos. */
@@ -164,6 +170,40 @@ export function resolveReceiver(input: EmitInput['receiver']): { receiver: Recei
     throw new ArcaError('INVALID_RECEIVER', 'La Factura A exige el CUIT del receptor')
   }
   return { receiver: { docType, docNumber, vatConditionId }, cbteTipo: isA ? 1 : 6 }
+}
+
+const NAME_MAX = 100
+const ADDRESS_MAX = 160
+
+/**
+ * Nombre y domicilio del comprador que llegan en el pedido (§25). Opcionales: sin ninguno, devuelve null y no se guarda nada.
+ * Un consumidor final sin identificar no lleva datos del comprador. La base repite estas reglas.
+ */
+export function resolveReceiverDetails(input: EmitInput['receiver'], receiver: Receiver): ReceiverDetails | null {
+  const clean = (value: unknown, max: number, label: string): string | null => {
+    if (value === undefined || value === null) return null
+    if (typeof value !== 'string') throw new ArcaError('INVALID_RECEIVER', `${label} del receptor inválido`)
+    const text = value.trim()
+    if (text === '') return null
+    // Sin saltos de línea ni otros caracteres de control (el comprobante se imprime en una columna).
+    if (text.length > max || /[\u0000-\u001f\u007f]/.test(text)) {
+      throw new ArcaError('INVALID_RECEIVER', `${label} del receptor es demasiado largo o tiene caracteres no permitidos`)
+    }
+    return text
+  }
+  const name = clean(input?.name, NAME_MAX, 'El nombre')
+  const address = clean(input?.address, ADDRESS_MAX, 'El domicilio')
+  if (name === null && address === null) return null
+  if (receiver.docType === DOC_TIPO.SIN_IDENTIFICAR) {
+    throw new ArcaError('INVALID_RECEIVER', 'Un consumidor final sin identificar no lleva nombre ni domicilio')
+  }
+  return { name, address }
+}
+
+/** Guarda nombre y domicilio en el comprobante (idempotente: lo primero que se guardó es lo que queda). Sin datos, no hace nada. */
+async function saveDetails(deps: EmitDeps, doc: FiscalDocument, details: ReceiverDetails | null): Promise<void> {
+  if (!details) return
+  await deps.rpc('fiscal_receiver_save', { p_document_id: doc.id, p_name: details.name, p_address: details.address })
 }
 
 // ---------------------------------------------------------------------------
@@ -381,26 +421,30 @@ export async function emitCreditNote(deps: EmitDeps, input: Omit<EmitInput, 'rec
     throw new ArcaError('CONTINGENCY_CREDIT_NOTE_NOT_ALLOWED', 'No se emiten notas de crédito durante la contingencia')
   }
   const asoc = [{ tipo: Number(original.cbte_tipo), ptoVta: Number(original.pto_vta), nro: Number(original.cbte_nro) }]
+  // La nota de crédito lleva los mismos datos del comprador que la factura que anula (§25).
+  const details = await deps.findReceiverDetails(original.id)
   return await run(deps, settings, input, {
     kind: 'credit_note',
     cbteTipo: Number(original.cbte_tipo) + 2,
     receiver,
     originalId: original.id,
     asoc,
+    details,
   })
 }
 
 export async function emitInvoice(deps: EmitDeps, input: EmitInput): Promise<EmitResult> {
   const settings = await checkEnvironment(deps)
   const { receiver, cbteTipo } = resolveReceiver(input.receiver)
+  const details = resolveReceiverDetails(input.receiver, receiver)
   const charged = await deps.chargedAmount(input.saleId)
   if (charged >= UMBRAL_IDENTIFICACION && receiver.docType === DOC_TIPO.SIN_IDENTIFICAR) {
     throw new ArcaError('IDENTIFICATION_REQUIRED', 'Desde $10.000.000 hay que identificar al comprador')
   }
   if (await deps.contingencyActive(settings.environment)) {
-    return await emitWithCaea(deps, settings.environment, input, receiver, cbteTipo)
+    return await emitWithCaea(deps, settings.environment, input, receiver, cbteTipo, details)
   }
-  return await run(deps, settings, input, { kind: 'invoice', cbteTipo, receiver, originalId: null })
+  return await run(deps, settings, input, { kind: 'invoice', cbteTipo, receiver, originalId: null, details })
 }
 
 /** Factura con CAEA: la base numera y autoriza en una sola operación; no se llama a ARCA. */
@@ -410,6 +454,7 @@ async function emitWithCaea(
   input: EmitInput,
   receiver: Receiver,
   cbteTipo: number,
+  details: ReceiverDetails | null,
 ): Promise<EmitResult> {
   const emit = () =>
     deps.rpc<FiscalDocument>('fiscal_caea_emit', {
@@ -422,6 +467,9 @@ async function emitWithCaea(
       p_receiver_vat_condition_id: receiver.vatConditionId,
     })
   const doc = await emit()
+  // El comprobante ya existe (con CAEA se crea y autoriza de una vez): se le guardan los datos del comprador. Si falla, el
+  // reintento con la misma clave lo repite sin duplicar el comprobante.
+  await saveDetails(deps, doc, details)
   if (doc.status === 'authorized' || doc.status === 'rejected') return toResult(doc, false)
 
   // La venta tenía un comprobante CAE sin cerrar.
@@ -432,7 +480,9 @@ async function emitWithCaea(
     await finish(deps, doc, 'rejected', {
       observations: [{ code: 'NOT_SENT', msg: 'No se llegó a enviar a ARCA; descartado por la contingencia' }],
     })
-    return toResult(await emit(), false)
+    const issued = await emit()
+    await saveDetails(deps, issued, details)
+    return toResult(issued, false)
   }
   // Ya se envió: solo ARCA puede decir qué pasó. Si no contesta, sigue sin confirmar.
   try {
@@ -448,7 +498,15 @@ async function run(
   deps: EmitDeps,
   settings: { environment: string; pto_vta: number },
   input: Omit<EmitInput, 'receiver'>,
-  plan: { kind: 'invoice' | 'credit_note'; cbteTipo: number; receiver: Receiver; originalId: string | null; asoc?: Asoc },
+  plan: {
+    kind: 'invoice' | 'credit_note'
+    cbteTipo: number
+    receiver: Receiver
+    originalId: string | null
+    asoc?: Asoc
+    /** Nombre y domicilio del comprador, o null (§25). */
+    details: ReceiverDetails | null
+  },
 ): Promise<EmitResult> {
   const { receiver, cbteTipo } = plan
   const ticket = await getTicket(deps, settings.environment)
@@ -467,6 +525,9 @@ async function run(
     p_receiver_vat_condition_id: receiver.vatConditionId,
     p_original_document_id: plan.originalId,
   })
+  // Antes de reservar el envío: si no se pueden guardar los datos del comprador, no se manda nada a ARCA y el reintento con
+  // la misma clave lo repite.
+  await saveDetails(deps, doc, plan.details)
 
   if (doc.status === 'authorized' || doc.status === 'rejected') return toResult(doc, false)
 

@@ -22,6 +22,12 @@ verificado, visto bueno del contador), no un cambio de configuración: el proced
 - `receiver` es opcional. Por defecto: consumidor final sin identificar (Factura B). Con condición de IVA
   de responsable inscripto o monotributo y CUIT del receptor, emite **Factura A** (la clase la dicta ARCA).
   Desde $10.000.000 hay que identificar al comprador.
+- `receiver.name` y `receiver.address` (nombre o razón social y domicilio del comprador, §25) son opcionales:
+  hasta 100 y 160 caracteres, sin saltos de línea. Se guardan en el comprobante (`fiscal_receiver_save`) justo después de
+  crearlo y **antes de reservar el envío**: si no se pueden guardar, no se manda nada a ARCA y el reintento con la misma
+  clave lo repite. **No se envían a ARCA** ni van a la solicitud guardada. Un consumidor final sin identificar no los lleva
+  (`400 INVALID_RECEIVER`). La nota de crédito hereda los de la factura que anula. Sin ellos, todo funciona como antes.
+  **Desplegar primero la migración `20261202100000`**: si la base no la tiene, el pedido con nombre o domicilio falla.
 - **Repetir con la misma `idempotency_key` es seguro**: devuelve el mismo comprobante y no emite otro.
   Una venta tiene un solo comprobante vivo.
 - Respuestas: `200` autorizada (con CAE y vencimiento) · `202` en curso (volver a llamar con la **misma
