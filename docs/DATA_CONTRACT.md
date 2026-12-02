@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Versión | 0.16.2 (§25 datos del comprador en el comprobante fiscal, propuesta; §15.6 reintento de `void_sale` en ventas sin movimientos; §24 venta de productos sin stock cargado, propuesta; §22.6 contingencia con CAEA: base de datos y funciones implementadas sin desplegar, pantallas pendientes; §23 clientes y cuentas corrientes, implementada, con dos correcciones; §22 facturación electrónica ARCA; §21 PLU de balanza en productos, aprobada para implementar; §20 importe manual para productos de balanza y líneas libres, aprobada para implementar; convención de ruta de imágenes de productos, §5.5; propuesta: §18 datos del comercio para el ticket y §19 historial de precios y aumentos masivos; §17 ranking de productos vendidos, aprobada para implementar; rol Programador; ventas y caja §15 implementada en #65; descuentos y métricas §16 aprobada para implementar) |
+| Versión | 0.16.3 (§25 datos del comprador en el comprobante fiscal, propuesta; §15.6 reintento de `void_sale` en ventas sin movimientos; §24 venta de productos sin stock cargado, propuesta; §22.6 contingencia con CAEA: base de datos y funciones implementadas sin desplegar, pantallas pendientes; §23 clientes y cuentas corrientes, implementada, con dos correcciones; §22 facturación electrónica ARCA; §21 PLU de balanza en productos, aprobada para implementar; §20 importe manual para productos de balanza y líneas libres, aprobada para implementar; convención de ruta de imágenes de productos, §5.5; propuesta: §18 datos del comercio para el ticket y §19 historial de precios y aumentos masivos; §17 ranking de productos vendidos, aprobada para implementar; rol Programador; ventas y caja §15 implementada en #65; descuentos y métricas §16 aprobada para implementar) |
 | Estado | **VIGENTE — EL BACKEND CONCUERDA CON OBSERVACIONES (v0.5.2, §14)** |
 | Alcance | Productos, lotes, vencimientos, stock y movimientos; ventas y caja (§15); descuentos por cantidad y métricas de ventas (§16); ranking de productos vendidos (§17); datos del comercio y aumentos de precios (§18 y §19, propuesta) |
 | Fuentes | `CLAUDE.md`, skills `supabase-database`, `inventory-domain`, `security-rls`, `testing-migrations`, `docs/RELEVAMIENTO_RESPUESTAS.md` |
@@ -1126,6 +1126,7 @@ volver a registrar la concordancia.
 | 0.16.0 | 2026-12-02 | **Propuesta** del backend (§25), a pedido del dueño: traer los datos del comprador desde ARCA al ingresar su CUIT (`ws_sr_constancia_inscripcion`, función `arca-padron`) y guardarlos en el comprobante fiscal (`fiscal_documents.receiver_name` y `receiver_address`, nulables) para imprimirlos en la Factura A. Preguntas P-81 a P-85, para el contador y el dueño. Sin implementar: no cambia la base, las funciones ni las pantallas |
 | 0.16.1 | 2026-12-02 | §25: respuestas del contador a P-81 (la Factura A y la Factura B con comprador identificado deben llevar apellido y nombre o razón social y domicilio del comprador; la B a consumidor final sin identificar, no) y P-82 (condición sugerida: IVA activo → responsable inscripto, monotributo → monotributista, IVA exento → exento; si no es unívoco, la elige quien factura). Pregunta nueva P-86 sobre bloquear la emisión si faltan esos datos. Sigue sin implementar |
 | 0.16.2 | 2026-12-02 | §25: decisión del dueño sobre P-86: si faltan el nombre o el domicilio en una Factura A o en una B con comprador identificado, **la caja avisa y la emisión sigue**; el servidor no rechaza (se descarta `RECEIVER_DETAILS_REQUIRED`). Sigue sin implementar |
+| 0.16.3 | 2026-12-02 | §25: decisiones del dueño sobre P-83 (**se registra** quién consulta y cuándo, sin el CUIT ni los datos: tabla nueva `padron_lookups`, sin tope de consultas), P-84 (nombre y domicilio se conservan lo que dure el comprobante) y P-85 (se autoriza el servicio en ARCA, primero en homologación). Se descarta el código `PADRON_RATE_LIMITED`. Sigue sin implementar |
 
 ---
 
@@ -2891,7 +2892,11 @@ es una sugerencia y la decide quien factura (P-82).
   permisos. Tocar la firma de funciones en uso es el punto delicado de la migración y se prueba con comprobantes preexistentes.
 - `fiscal_documents` está auditada (`audit_log` guarda la fila completa): **el nombre y el domicilio también quedarán en la
   auditoría**. Ver P-84.
-- Sin tablas nuevas. Una tabla de consultas se evaluaría solo si se aprueba el registro de P-83.
+- **Tabla `padron_lookups`** (P-83, decidida): una fila por consulta a ARCA, solo-agregado (sin `UPDATE`, `DELETE` ni `TRUNCATE`), con
+  RLS. Columnas: `id` (`uuid`, PK), `user_id` (`uuid`, FK `profiles`, quién consultó), `outcome` (`found`, `not_found` o `error`) y
+  `created_at`. **No guarda el CUIT consultado ni los datos devueltos.** La lee el dueño y el programador (`private.is_admin()`); la
+  escribe solo la función `padron_lookup_log(p_user_id, p_outcome)` (`service_role`). Sirve para saber quién consulta y con qué
+  frecuencia; no hay tope de consultas.
 - El comprobante pendiente que ya existe antes de la migración (si lo hubiera) queda sin nombre ni domicilio, como todos los anteriores.
 
 ### 25.4 Función `arca-padron`
@@ -2910,10 +2915,10 @@ es una sugerencia y la decide quien factura (P-82).
   tabla de parámetros de ARCA (`ws_sr_padron_a100`) y se confirma en homologación antes de usarlo. `name` es «apellido nombre» o la razón
   social; `address`, «dirección, localidad, provincia (CP)».
 - Códigos: `INVALID_CUIT` (400), `PADRON_NOT_FOUND` (404: ARCA informa `errorConstancia`), `PADRON_NOT_AUTHORIZED` (503: el servicio
-  no está autorizado para el certificado), `PADRON_UNAVAILABLE` (502/504: ARCA no responde) y `PADRON_RATE_LIMITED` (429, si se
-  aprueba P-83). Ningún código lleva datos de la persona.
-- **No guarda nada** por sí sola y **no registra** el CUIT consultado ni el resultado en los registros de la función (los ven quienes
-  administran el proyecto). Un CUIT **inactivo** se informa (`keyState`) para que la caja lo avise; no se bloquea la venta.
+  no está autorizado para el certificado), `PADRON_UNAVAILABLE` (502/504: ARCA no responde). No hay tope de consultas
+  (P-83). Ningún código lleva datos de la persona.
+- **No guarda datos de la persona.** Deja una fila en `padron_lookups` (quién, cuándo y si encontró, no encontró o hubo un error) y
+  **no registra** el CUIT consultado ni lo devuelto en los registros de la función (los ven quienes administran el proyecto). Un CUIT **inactivo** se informa (`keyState`) para que la caja lo avise; no se bloquea la venta.
 - La emisión (`arca-emitir`) acepta `receiver.name` y `receiver.address` opcionales, los valida (largo y sin saltos de línea) y llama
   a `fiscal_begin` (o `fiscal_caea_emit`, §22.6) al crear el comprobante. **La función de emisión no vuelve a consultar el padrón**:
   lo impreso es lo que confirmó quien cobra.
@@ -2941,9 +2946,9 @@ es una sugerencia y la decide quien factura (P-82).
 |---|---|---|---|
 | P-81 | ¿La Factura A impresa debe llevar nombre o razón social y domicilio del comprador? ¿Y la Factura B con CUIT o DNI identificado? | Imprimirlos siempre que estén cargados | **Respondida (contador, 2026-12-02):** sí en la Factura A; sí en la Factura B si el comprador está identificado (por ejemplo, con su CUIT); no si es consumidor final sin identificar |
 | P-82 | ¿Cómo se sugiere la condición frente al IVA a partir de los impuestos que informa el padrón? ¿Qué pasa con IVA exento, no alcanzado o impuestos que el manual no detalla? | IVA activo → 1; monotributo → 6; otro caso → sin sugerencia y elige quien factura. Nunca se envía a ARCA sin que se confirme | **Respondida (contador, 2026-12-02):** inscripto en IVA → responsable inscripto; monotributo → monotributista; IVA exento → exento; si no se puede determinar de manera unívoca (no alcanzados, casos especiales, información incompleta), no se asume y la elige quien factura |
-| P-83 | ¿Se limita o se registra quién consulta cuántos CUIT? | Por ahora sin tope ni registro; solo personal logueado y activo. Se agregaría un tope por persona y hora si hace falta | Abierta (dueño) |
-| P-84 | ¿Cuánto tiempo se conservan el nombre y el domicilio de compradores en `fiscal_documents` y en `audit_log`? | Lo que dure el comprobante: la factura debe conservarse por normativa fiscal y no se borra (§2.6) | Abierta (dueño y contador) |
-| P-85 | ¿Se autoriza el servicio en homologación y en producción para los certificados actuales? | Sí, en el Administrador de Relaciones, un ambiente a la vez | Abierta (dueño) |
+| P-83 | ¿Se limita o se registra quién consulta cuántos CUIT? | Por ahora sin tope ni registro; solo personal logueado y activo. Se agregaría un tope por persona y hora si hace falta | **Decidida (dueño, 2026-12-02): se registra.** Tabla `padron_lookups` con quién, cuándo y resultado, sin el CUIT ni los datos; sin tope de consultas (se podría agregar después) |
+| P-84 | ¿Cuánto tiempo se conservan el nombre y el domicilio de compradores en `fiscal_documents` y en `audit_log`? | Lo que dure el comprobante: la factura debe conservarse por normativa fiscal y no se borra (§2.6) | **Decidida (dueño, 2026-12-02):** lo que dure el comprobante; no se borran |
+| P-85 | ¿Se autoriza el servicio en homologación y en producción para los certificados actuales? | Sí, en el Administrador de Relaciones, un ambiente a la vez | **Decidida (dueño, 2026-12-02): sí, primero en homologación** (WSASS, «Crear Autorización a Servicio»). Producción queda para el final, con orden expresa y después de aprobada esta propuesta |
 | P-86 | Si falta nombre o domicilio en una Factura A o en una B con comprador identificado, ¿el servidor rechaza la emisión o solo avisa la caja? | Rechazar, con carga manual siempre posible | **Decidida (dueño, 2026-12-02): solo avisa.** La caja muestra el aviso antes de emitir y la emisión sigue; el servidor no rechaza. El contador indicó que esos datos deben figurar (P-81): emitir sin ellos queda bajo responsabilidad del comercio |
 
 ### 25.7 Pruebas que se exigirán
@@ -2959,11 +2964,13 @@ es una sugerencia y la decide quien factura (P-82).
   contingencia con CAEA.
 - Homologación (nunca producción para empezar): consulta con CUIT de prueba que figuren en el padrón de testing, con los XML
   guardados fuera del repositorio.
+- Registro de consultas: cada consulta deja una fila con quién, cuándo y resultado, y sin CUIT ni datos; `padron_lookups` es solo-agregado,
+  `authenticated` no escribe, el empleado no la lee y `anon` no accede; matriz de seguridad y huella del backup (tiene `id`).
 - Migración con comprobantes preexistentes en una base descartable: nada cambia.
 
 ### 25.8 Plan
 
-1. Aprobar esta propuesta (`efacelli`) y responder P-81 a P-85.
+1. Aprobar esta propuesta (`efacelli`); P-81 a P-86 ya están respondidas.
 2. El dueño autoriza el servicio en **homologación** (pasos a confirmar con el manual de ARCA en ese momento).
 3. Backend: migración, funciones y pruebas con ARCA simulado; después prueba en staging contra homologación.
 4. Frontend (`efacelli`): «Traer datos» en la caja y en el detalle de la venta, y el comprobante con nombre y domicilio.
