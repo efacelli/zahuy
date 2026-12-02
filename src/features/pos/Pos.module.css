@@ -359,6 +359,19 @@
   font-size: 1rem;
 }
 
+/* Comprobante fiscal: el total es la última fila. La primera fila (neto o IVA) solo lleva la línea que separa los ítems. */
+.ticket tfoot.totalLast tr:first-child th,
+.ticket tfoot.totalLast tr:first-child td {
+  font-size: inherit;
+}
+
+.ticket tfoot.totalLast tr.totalRow th,
+.ticket tfoot.totalLast tr.totalRow td {
+  padding-top: var(--space-2);
+  border-top: 1px dashed var(--color-border-strong);
+  font-size: 1rem;
+}
+
 .ticketLogo {
   display: block;
   width: 100%;
@@ -456,6 +469,18 @@
     font-weight: 800;
   }
 
+  .ticket[data-paper='80mm'] tfoot.totalLast tr:first-child th,
+  .ticket[data-paper='80mm'] tfoot.totalLast tr:first-child td {
+    font-size: inherit;
+    font-weight: inherit;
+  }
+
+  .ticket[data-paper='80mm'] tfoot.totalLast tr.totalRow th,
+  .ticket[data-paper='80mm'] tfoot.totalLast tr.totalRow td {
+    font-size: 22px;
+    font-weight: 800;
+  }
+
   .ticket[data-paper='58mm'] {
     width: 48mm;
     max-width: none;
@@ -466,6 +491,18 @@
 
   .ticket[data-paper='58mm'] tfoot tr:first-child th,
   .ticket[data-paper='58mm'] tfoot tr:first-child td {
+    font-size: 16px;
+    font-weight: 800;
+  }
+
+  .ticket[data-paper='58mm'] tfoot.totalLast tr:first-child th,
+  .ticket[data-paper='58mm'] tfoot.totalLast tr:first-child td {
+    font-size: inherit;
+    font-weight: inherit;
+  }
+
+  .ticket[data-paper='58mm'] tfoot.totalLast tr.totalRow th,
+  .ticket[data-paper='58mm'] tfoot.totalLast tr.totalRow td {
     font-size: 16px;
     font-weight: 800;
   }

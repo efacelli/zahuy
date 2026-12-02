@@ -270,6 +270,10 @@ describe('comprobante fiscal impreso', () => {
     expect(ticket).toHaveTextContent('Cliente: Consumidor final')
     expect(ticket).toHaveTextContent('1 × Leche entera')
     expect(ticket).toHaveTextContent('IVA contenido')
+    // El total es lo último que se lee del cuadro de importes, debajo del IVA.
+    const rows = [...ticket.querySelectorAll('tfoot tr')].map((r) => r.textContent ?? '')
+    expect(rows[rows.length - 1]).toMatch(/^Total/)
+    expect(rows.findIndex((r) => r.startsWith('IVA contenido'))).toBeLessThan(rows.length - 1)
     expect(ticket).toHaveTextContent('CAE n.º 86461234567890')
     expect(ticket).toHaveTextContent('Vencimiento del CAE 27/11/2026')
     expect(within(ticket).getByRole('img', { name: 'Código QR de ARCA' })).toBeInTheDocument()
@@ -323,6 +327,12 @@ describe('comprobante fiscal impreso', () => {
     expect(ticket).toHaveTextContent('Neto gravado')
     expect(ticket).toHaveTextContent(/IVA 21 %/)
     expect(ticket).not.toHaveTextContent('IVA contenido')
+    // Neto, IVA y, al final, el total.
+    const rows = [...ticket.querySelectorAll('tfoot tr')].map((r) => r.textContent ?? '')
+    expect(rows).toHaveLength(3)
+    expect(rows[0]).toMatch(/^Neto gravado/)
+    expect(rows[1]).toMatch(/^IVA 21 %/)
+    expect(rows[2]).toMatch(/^Total/)
   })
 })
 
