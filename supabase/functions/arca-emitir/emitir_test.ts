@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ArcaError, type CaeSolicitarResult, type CompConsultarResult } from '../arca-homologacion/arca.ts'
-import { emitCreditNote, emitInvoice, resolveReceiver, SEGUNDOS_EN_VUELO, type EmitDeps, type FiscalDocument } from './emitir.ts'
+import { emitCreditNote, emitInvoice, resolveReceiver, resolveReceiverDetails, SEGUNDOS_EN_VUELO, type EmitDeps, type FiscalDocument } from './emitir.ts'
 
 const NOW = new Date('2026-11-17T15:00:00Z')
 const iso = (secondsAgo: number) => new Date(NOW.getTime() - secondsAgo * 1000).toISOString()
@@ -58,6 +58,10 @@ function build(opts: {
   liveCreditNote?: boolean
   /** Lo que devuelve fiscal_caea_emit, en orden de llamada. */
   caeaEmit?: FiscalDocument[]
+  /** Datos del comprador guardados de la factura original (§25). */
+  originalDetails?: { name: string | null; address: string | null } | null
+  /** Simula que guardar los datos del comprador falla. */
+  saveFails?: boolean
 } = {}) {
   const caeaQueue = [...(opts.caeaEmit ?? [])]
   const calls: Calls = []
@@ -68,6 +72,7 @@ function build(opts: {
     findInvoice: async () => opts.invoice ?? null,
     contingencyActive: async () => opts.contingency ?? false,
     hasLiveCreditNote: async () => opts.liveCreditNote ?? false,
+    receiverDetailsOf: async () => opts.originalDetails ?? null,
     rpc: (async (name: string, args: Record<string, unknown>) => {
       rpcCalls.push({ name, args })
       if (name === 'fiscal_ticket_get') {
@@ -76,6 +81,10 @@ function build(opts: {
       if (name === 'fiscal_ticket_save') return null
       if (name === 'fiscal_begin') return opts.begin ?? doc()
       if (name === 'fiscal_claim') return opts.claim ?? true
+      if (name === 'fiscal_receiver_save') {
+        if (opts.saveFails) throw new Error('falla simulada')
+        return { document_id: args.p_document_id, name: args.p_name, address: args.p_address }
+      }
       if (name === 'fiscal_caea_emit') {
         const next = caeaQueue.shift()
         if (!next) throw new Error('no se esperaba emitir con CAEA')
@@ -498,4 +507,61 @@ test('la nota de crédito de una factura CAEA asocia su punto de venta y sale co
   assert.deepEqual((calls.find((c) => c.name === 'solicitar')!.args as Record<string, unknown>).cbtesAsoc, [{ tipo: 6, ptoVta: 12, nro: 1 }])
   assert.deepEqual(calls.find((c) => c.name === 'ultimo')!.args, { ptoVta: 11, cbteTipo: 8 })
   assert.equal(names(rpcCalls).includes('fiscal_caea_emit'), false)
+})
+
+// ---------------------------------------------------------------------------
+// Datos del comprador (§25)
+// ---------------------------------------------------------------------------
+const FACTURA_A = { docType: 80, docNumber: '20000000001', vatConditionId: 1 }
+
+test('§25: guarda nombre y domicilio recortados al crear el comprobante, antes de enviarlo', async () => {
+  const { deps, rpcCalls } = build()
+  const result = await emitInvoice(deps, { ...INPUT, receiver: { ...FACTURA_A, name: '  Comercio Ficticio SA ', address: 'Calle Falsa 123' } })
+  assert.equal(result.status, 'authorized')
+  assert.deepEqual(rpcCalls.map((c) => c.name), ['fiscal_ticket_get', 'fiscal_begin', 'fiscal_receiver_save', 'fiscal_claim', 'fiscal_finish'])
+  const save = rpcCalls.find((c) => c.name === 'fiscal_receiver_save')!.args
+  assert.deepEqual(save, { p_document_id: 'doc-1', p_name: 'Comercio Ficticio SA', p_address: 'Calle Falsa 123' })
+})
+
+test('§25: sin datos o a consumidor final no se guarda nada', async () => {
+  const sinDatos = build()
+  await emitInvoice(sinDatos.deps, { ...INPUT, receiver: FACTURA_A })
+  assert.ok(!sinDatos.rpcCalls.some((c) => c.name === 'fiscal_receiver_save'))
+  const consumidor = build()
+  await emitInvoice(consumidor.deps, { ...INPUT, receiver: { name: 'Alguien', address: 'Algún lado' } })
+  assert.ok(!consumidor.rpcCalls.some((c) => c.name === 'fiscal_receiver_save'))
+})
+
+test('§25: si guardar los datos falla, la factura sale igual', async () => {
+  const { deps } = build({ saveFails: true })
+  const result = await emitInvoice(deps, { ...INPUT, receiver: { ...FACTURA_A, name: 'Comercio Ficticio SA' } })
+  assert.equal(result.status, 'authorized')
+})
+
+test('§25: nombre largo o con saltos de línea -> INVALID_RECEIVER, sin llamar a ARCA', async () => {
+  const largo = build()
+  await assert.rejects(emitInvoice(largo.deps, { ...INPUT, receiver: { ...FACTURA_A, name: 'x'.repeat(101) } }), (e: ArcaError) => e.code === 'INVALID_RECEIVER')
+  assert.equal(largo.calls.length, 0)
+  const receiver = { docType: 80, docNumber: '20000000001', vatConditionId: 1 }
+  assert.throws(() => resolveReceiverDetails({ address: 'Calle 1\nPiso 2' }, receiver), (e: ArcaError) => e.code === 'INVALID_RECEIVER')
+  assert.equal(resolveReceiverDetails({ name: '   ', address: '' }, receiver), null)
+})
+
+test('§25: la nota de crédito hereda nombre y domicilio de la factura', async () => {
+  const original = doc({ status: 'authorized', cae: '86461234567890', cae_expires_on: '2026-11-27', cbte_tipo: 1, receiver_doc_type: 80, receiver_doc_number: '20000000001', receiver_vat_condition_id: 1 })
+  const { deps, rpcCalls } = build({
+    invoice: original,
+    begin: doc({ id: 'doc-nc', kind: 'credit_note', cbte_tipo: 3 }),
+    originalDetails: { name: 'Comercio Ficticio SA', address: 'Calle Falsa 123' },
+  })
+  await emitCreditNote(deps, INPUT)
+  const save = rpcCalls.find((c) => c.name === 'fiscal_receiver_save')!.args
+  assert.deepEqual(save, { p_document_id: 'doc-nc', p_name: 'Comercio Ficticio SA', p_address: 'Calle Falsa 123' })
+})
+
+test('§25: con CAEA los datos se guardan al quedar autorizada', async () => {
+  const caea = doc({ status: 'authorized', authorization_kind: 'CAEA', cae: '12345678901234', cae_expires_on: '2026-11-30', authorized_at: NOW.toISOString() })
+  const { deps, rpcCalls } = build({ contingency: true, caeaEmit: [caea] })
+  await emitInvoice(deps, { ...INPUT, receiver: { ...FACTURA_A, name: 'Comercio Ficticio SA' } })
+  assert.deepEqual(rpcCalls.map((c) => c.name), ['fiscal_caea_emit', 'fiscal_receiver_save'])
 })

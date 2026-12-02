@@ -5,7 +5,8 @@
 //   - ARCA (módulo ../arca-homologacion/arca.ts). El ambiente lo fija el secreto ARCA_ENVIRONMENT: sin él, o con
 //     cualquier valor distinto de "produccion", la función trabaja en homologación.
 //
-//   POST { "sale_id": uuid, "idempotency_key": uuid, "receiver"?: { "docType", "docNumber", "vatConditionId" } }
+//   POST { "sale_id": uuid, "idempotency_key": uuid, "receiver"?: { "docType", "docNumber", "vatConditionId", "name"?, "address"? } }
+//   name y address (§25) se guardan con el comprobante para imprimirlos; no se envían a ARCA.
 //   -> 200 autorizado | 202 en curso (volver a llamar con la MISMA clave) | 422 rechazado | 4xx/5xx error
 // Con la contingencia CAEA activa (§22.6) la factura sale con CAEA, sin llamar a ARCA.
 //
@@ -131,6 +132,16 @@ function makeDeps(environment: ArcaEnvironment): EmitDeps {
       if (!response.ok) throw new RpcError('RPC_ERROR')
       return ((await response.json()) as unknown[]).length > 0
     },
+    receiverDetailsOf: async (documentId) => {
+      const response = await fetch(
+        `${url}/rest/v1/fiscal_document_receivers?select=name,address&document_id=eq.${documentId}&limit=1`,
+        { headers: service },
+      )
+      // 404 = base sin la migración de §25: no hay datos guardados.
+      if (!response.ok) return null
+      const rows = (await response.json()) as { name: string | null; address: string | null }[]
+      return rows[0] ?? null
+    },
     rpc: (async (name: string, args: Record<string, unknown>) => {
       const response = await fetch(`${url}/rest/v1/rpc/${name}`, { method: 'POST', headers: service, body: JSON.stringify(args) })
       const text = await response.text()
@@ -196,7 +207,7 @@ Deno.serve(async (request: Request) => {
       action?: string
       sale_id?: string
       idempotency_key?: string
-      receiver?: { docType?: number; docNumber?: string; vatConditionId?: number }
+      receiver?: { docType?: number; docNumber?: string; vatConditionId?: number; name?: string; address?: string }
     } | null
     if (!body || !UUID.test(body.sale_id ?? '') || !UUID.test(body.idempotency_key ?? '')) {
       throw new ArcaError('INVALID_REQUEST', 'Faltan sale_id e idempotency_key (uuid)')

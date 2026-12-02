@@ -46,6 +46,9 @@ export interface FiscalDocumentRow {
   receiver_doc_type: number
   receiver_doc_number: string
   receiver_vat_condition_id: number
+  /** Nombre o razón social y domicilio del comprador impresos (§25); null si no se cargaron. */
+  receiver_name: string | null
+  receiver_address: string | null
   authorized_at: string | null
   created_at: string
 }
@@ -86,9 +89,22 @@ export interface ReceiverForm {
   docType: number
   docNumber: string
   vatConditionId: number
+  /** Nombre o razón social y domicilio (§25): se imprimen, no van a ARCA. */
+  name: string
+  address: string
 }
 
-export const EMPTY_RECEIVER: ReceiverForm = { identify: false, docType: DOC_TYPES.CUIT, docNumber: '', vatConditionId: 5 }
+export const EMPTY_RECEIVER: ReceiverForm = {
+  identify: false,
+  docType: DOC_TYPES.CUIT,
+  docNumber: '',
+  vatConditionId: 5,
+  name: '',
+  address: '',
+}
+
+export const RECEIVER_NAME_MAX = 100
+export const RECEIVER_ADDRESS_MAX = 160
 
 /** Mismas reglas que la función: la Factura A pide CUIT; el CUIT tiene 11 dígitos y el DNI 7 u 8. */
 export function receiverError(form: ReceiverForm): string | null {
@@ -98,12 +114,82 @@ export function receiverError(form: ReceiverForm): string | null {
   if (form.docType === DOC_TYPES.CUIT && !/^\d{11}$/.test(digits)) return 'El CUIT tiene 11 dígitos, sin guiones.'
   if (form.docType === DOC_TYPES.DNI && !/^\d{7,8}$/.test(digits)) return 'El DNI tiene 7 u 8 dígitos.'
   if (condition?.factura === 'A' && form.docType !== DOC_TYPES.CUIT) return 'La Factura A necesita el CUIT del cliente.'
+  if (form.name.trim().length > RECEIVER_NAME_MAX) return `El nombre puede tener hasta ${RECEIVER_NAME_MAX} caracteres.`
+  if (form.address.trim().length > RECEIVER_ADDRESS_MAX) return `El domicilio puede tener hasta ${RECEIVER_ADDRESS_MAX} caracteres.`
   return null
+}
+
+/**
+ * P-81 y P-86: con el comprador identificado, la factura debe llevar nombre y domicilio. Si faltan, se avisa y se
+ * puede emitir igual.
+ */
+export function receiverWarning(form: ReceiverForm): string | null {
+  if (!form.identify) return null
+  const missing = [form.name.trim() === '' && 'el nombre o razón social', form.address.trim() === '' && 'el domicilio'].filter(Boolean)
+  if (missing.length === 0) return null
+  return `Falta ${missing.join(' y ')} del cliente: el contador indica que deben figurar en la factura. Se puede emitir igual.`
 }
 
 /** El receptor para `arca-emitir`, o undefined si sale a consumidor final. Validar antes con `receiverError`. */
 export function toReceiver(form: ReceiverForm): EmitRequest['receiver'] {
-  return form.identify ? { docType: form.docType, docNumber: form.docNumber.trim(), vatConditionId: form.vatConditionId } : undefined
+  if (!form.identify) return undefined
+  const receiver: NonNullable<EmitRequest['receiver']> = {
+    docType: form.docType,
+    docNumber: form.docNumber.trim(),
+    vatConditionId: form.vatConditionId,
+  }
+  const name = oneLine(form.name)
+  const address = oneLine(form.address)
+  if (name) receiver.name = name
+  if (address) receiver.address = address
+  return receiver
+}
+
+const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim()
+
+// ---------------------------------------------------------------------------
+// Padrón de ARCA (§25)
+// ---------------------------------------------------------------------------
+
+export type PadronOutcome =
+  | {
+      ok: true
+      name: string | null
+      address: string | null
+      keyState: string | null
+      suggestedConditionId: number | null
+    }
+  | { ok: false; code: string; message: string }
+
+const PADRON_MESSAGES: Record<string, string> = {
+  PADRON_NOT_FOUND: 'ARCA no tiene datos de ese CUIT. Cargalos a mano.',
+  INVALID_CUIT: 'El CUIT no es válido: revisá los números.',
+  PADRON_NOT_AUTHORIZED: 'La consulta a ARCA todavía no está habilitada para el comercio. Cargá los datos a mano.',
+  TICKET_UNAVAILABLE: 'ARCA no está disponible por unos minutos. Cargá los datos a mano.',
+  NOT_AUTHENTICATED: 'Tu sesión venció. Ingresá de nuevo.',
+  NOT_AUTHORIZED: 'Tu usuario no puede consultar ARCA.',
+}
+
+/** Nombre, domicilio y condición sugerida de un CUIT, desde la constancia de inscripción de ARCA. */
+export async function lookupPadron(client: SupabaseClient, cuit: string): Promise<PadronOutcome> {
+  const { data, error } = await client.functions.invoke('arca-padron', { body: { cuit } })
+  let body = data as Record<string, unknown> | null
+  if (error) {
+    const context = (error as { context?: Response }).context
+    body = context && typeof context.json === 'function' ? ((await context.json().catch(() => null)) as Record<string, unknown> | null) : null
+  }
+  if (body?.ok === true) {
+    const vat = (body.vat ?? {}) as { suggestedConditionId?: number | null }
+    return {
+      ok: true,
+      name: typeof body.name === 'string' ? body.name : null,
+      address: typeof body.address === 'string' ? body.address : null,
+      keyState: typeof body.keyState === 'string' ? body.keyState : null,
+      suggestedConditionId: typeof vat.suggestedConditionId === 'number' ? vat.suggestedConditionId : null,
+    }
+  }
+  const code = typeof body?.code === 'string' ? body.code : 'PADRON_UNAVAILABLE'
+  return { ok: false, code, message: PADRON_MESSAGES[code] ?? 'No se pudo consultar ARCA. Cargá los datos a mano.' }
 }
 
 /** null si la base todavía no tiene la facturación (la sección no se muestra). */
@@ -145,16 +231,23 @@ const DOCUMENT_COLUMNS =
   'id, sale_id, kind, cbte_tipo, pto_vta, cbte_nro, environment, authorization_kind, status, cae, cae_expires_on, imp_total, imp_neto, imp_iva, ' +
   'iva_breakdown, receiver_doc_type, receiver_doc_number, receiver_vat_condition_id, authorized_at, created_at'
 
+type ReceiverDetails = { name: string | null; address: string | null }
+/** PostgREST devuelve un objeto (relación uno a uno por `document_id` único); se acepta también una lista. */
+type DocumentWithReceiver = FiscalDocumentRow & { receiver_details?: ReceiverDetails | ReceiverDetails[] | null }
+const firstDetails = (d: DocumentWithReceiver['receiver_details']) => (Array.isArray(d) ? d[0] : d) ?? null
+
 /** Comprobantes de una venta, del más viejo al más nuevo. La RLS decide qué se ve (§22.2). */
 export async function fetchSaleDocuments(client: SupabaseClient, saleId: string): Promise<FiscalDocumentRow[]> {
-  const { data, error } = await client
-    .from('fiscal_documents')
-    .select(DOCUMENT_COLUMNS)
-    .eq('sale_id', saleId)
-    .order('created_at', { ascending: true })
+  const query = (columns: string) =>
+    client.from('fiscal_documents').select(columns).eq('sale_id', saleId).order('created_at', { ascending: true })
+  // Con los datos del comprador (§25); si la base todavía no los tiene, sin ellos.
+  let { data, error } = await query(`${DOCUMENT_COLUMNS}, receiver_details:fiscal_document_receivers(name, address)`)
+  if (error) ({ data, error } = await query(DOCUMENT_COLUMNS))
   if (error) return []
-  return ((data ?? []) as unknown as FiscalDocumentRow[]).map((d) => ({
+  return ((data ?? []) as unknown as DocumentWithReceiver[]).map(({ receiver_details, ...d }) => ({
     ...d,
+    receiver_name: firstDetails(receiver_details)?.name ?? null,
+    receiver_address: firstDetails(receiver_details)?.address ?? null,
     authorization_kind: d.authorization_kind === 'CAEA' ? 'CAEA' : 'CAE',
     cbte_tipo: Number(d.cbte_tipo),
     pto_vta: Number(d.pto_vta),
@@ -172,7 +265,7 @@ export interface EmitRequest {
   action: 'invoice' | 'credit_note'
   sale_id: string
   idempotency_key: string
-  receiver?: { docType: number; docNumber: string; vatConditionId: number }
+  receiver?: { docType: number; docNumber: string; vatConditionId: number; name?: string; address?: string }
 }
 
 export interface EmitOutcome {

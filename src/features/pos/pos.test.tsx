@@ -764,3 +764,74 @@ describe('caja: factura ARCA al cobrar (§22)', () => {
     expect(options.body.receiver).toBeUndefined()
   })
 })
+
+describe('caja: datos del comprador desde ARCA (§25)', () => {
+  async function payWithInvoice(user: ReturnType<typeof userEvent.setup>) {
+    await enterSale(user)
+    await user.type(scanField(), '7790000000017{Enter}')
+    await screen.findByRole('table', { name: 'Productos del carrito' })
+    await user.type(scanField(), '{Enter}')
+    const dialog = await screen.findByRole('dialog', { name: 'Cobrar' })
+    await user.click(within(dialog).getByRole('button', { name: 'Factura (ARCA)' }))
+    await user.click(within(dialog).getByLabelText(/Identificar al cliente/))
+    return dialog
+  }
+
+  it('trae nombre, domicilio y condición sugerida; la factura los manda a arca-emitir', async () => {
+    const { fake, user } = setup()
+    fake.setTable('fiscal_settings', [{ id: 'fs-1', environment: 'produccion', pto_vta: 11 }])
+    fake.setTable('fiscal_documents', [])
+    fake.setRpcResult('register_sale', { id: 'sale-h', sale_number: 60, total_amount: 412.33, created_at: '2026-12-02T15:00:00Z' })
+    fake.setFunctionResult('arca-padron', 200, {
+      ok: true,
+      found: true,
+      name: 'Comercio Ficticio SA',
+      address: 'Calle Falsa 123, Ciudad (1000)',
+      keyState: 'ACTIVO',
+      vat: { suggestedConditionId: 1, basis: 'iva' },
+    })
+    fake.setFunctionResult('arca-emitir', 503, { ok: false, code: 'TICKET_UNAVAILABLE' })
+    const dialog = await payWithInvoice(user)
+
+    // Sin nombre ni domicilio se avisa, sin bloquear (P-86).
+    expect(within(dialog).getByRole('note')).toHaveTextContent(/Falta el nombre o razón social y el domicilio/)
+    const traer = within(dialog).getByRole('button', { name: 'Traer datos de ARCA' })
+    expect(traer).toBeDisabled()
+    await user.type(within(dialog).getByLabelText(/^Número/), '20000000001')
+    await user.click(traer)
+
+    await waitFor(() => expect(within(dialog).getByLabelText(/Nombre o razón social/)).toHaveValue('Comercio Ficticio SA'))
+    expect(within(dialog).getByLabelText(/^Domicilio/)).toHaveValue('Calle Falsa 123, Ciudad (1000)')
+    expect(within(dialog).getByLabelText(/Condición frente al IVA/)).toHaveValue('1')
+    expect(within(dialog).getByText(/Datos traídos de ARCA/)).toBeInTheDocument()
+    expect(within(dialog).queryByRole('note')).not.toBeInTheDocument()
+    const padron = fake.functions.invoke.mock.calls.find((c) => c[0] === 'arca-padron')!
+    expect(padron[1]).toEqual({ body: { cuit: '20000000001' } })
+
+    await user.click(within(dialog).getByRole('button', { name: 'Confirmar y facturar' }))
+    await screen.findByRole('dialog', { name: 'Venta n.º 60 registrada' })
+    await waitFor(() => expect(fake.functions.invoke.mock.calls.some((c) => c[0] === 'arca-emitir')).toBe(true))
+    const emit = fake.functions.invoke.mock.calls.find((c) => c[0] === 'arca-emitir')![1] as { body: Record<string, unknown> }
+    expect(emit.body.receiver).toEqual({
+      docType: 80,
+      docNumber: '20000000001',
+      vatConditionId: 1,
+      name: 'Comercio Ficticio SA',
+      address: 'Calle Falsa 123, Ciudad (1000)',
+    })
+  })
+
+  it('si ARCA no tiene el CUIT, se cargan a mano y se puede facturar igual', async () => {
+    const { fake, user } = setup()
+    fake.setTable('fiscal_settings', [{ id: 'fs-1', environment: 'produccion', pto_vta: 11 }])
+    fake.setTable('fiscal_documents', [])
+    fake.setFunctionResult('arca-padron', 404, { ok: false, found: false, code: 'PADRON_NOT_FOUND' })
+    const dialog = await payWithInvoice(user)
+    await user.type(within(dialog).getByLabelText(/^Número/), '20000000001')
+    await user.click(within(dialog).getByRole('button', { name: 'Traer datos de ARCA' }))
+    expect(await within(dialog).findByText(/ARCA no tiene datos de ese CUIT/)).toBeInTheDocument()
+    await user.type(within(dialog).getByLabelText(/Nombre o razón social/), 'Cliente Manual')
+    expect(within(dialog).getByRole('note')).toHaveTextContent(/Falta el domicilio/)
+    expect(within(dialog).getByRole('button', { name: 'Confirmar y facturar' })).toBeEnabled()
+  })
+})

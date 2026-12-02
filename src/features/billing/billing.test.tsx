@@ -66,7 +66,7 @@ describe('facturación: reglas puras', () => {
   })
 
   it('valida al cliente igual que la función', () => {
-    const base = { identify: true, docType: 80, docNumber: '20000000001', vatConditionId: 1 }
+    const base = { identify: true, docType: 80, docNumber: '20000000001', vatConditionId: 1, name: '', address: '' }
     expect(receiverError({ ...base, identify: false })).toBeNull()
     expect(receiverError(base)).toBeNull()
     expect(receiverError({ ...base, docNumber: '123' })).toMatch(/CUIT/)
@@ -333,6 +333,22 @@ describe('comprobante fiscal impreso', () => {
     expect(rows[0]).toMatch(/^Neto gravado/)
     expect(rows[1]).toMatch(/^IVA 21 %/)
     expect(rows[2]).toMatch(/^Total/)
+  })
+
+  it('imprime nombre y domicilio del comprador cuando están guardados (§25)', async () => {
+    const facturaA = {
+      ...DOC,
+      cbte_tipo: 1,
+      receiver_doc_type: 80,
+      receiver_doc_number: '20000000001',
+      receiver_vat_condition_id: 1,
+      receiver_details: { name: 'Comercio Ficticio SA', address: 'Calle Falsa 123, Ciudad (1000)' },
+    }
+    const { user } = setupFiscal({ documents: [facturaA] })
+    const dialog = await openSale(user)
+    const ticket = await within(dialog).findByLabelText('Comprobante fiscal')
+    expect(ticket).toHaveTextContent('Comercio Ficticio SA')
+    expect(ticket).toHaveTextContent('Domicilio: Calle Falsa 123, Ciudad (1000)')
   })
 })
 
