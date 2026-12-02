@@ -409,6 +409,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"fiscal_document_receivers": {
+                  Row: {
+                    "address": string | null,"created_at": string,"document_id": string,"name": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "address"?: string | null,"created_at"?: string,"document_id": string,"name"?: string | null
+                  }
+                  Update: {
+                    "address"?: string | null,"created_at"?: string,"document_id"?: string,"name"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "fiscal_document_receivers_document_id_fkey"
+      columns: ["document_id"]
+isOneToOne: true
+      referencedRelation: "fiscal_documents"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"fiscal_documents": {
                   Row: {
                     "authorization_kind": string,"authorized_at": string | null,"cae": string | null,"cae_expires_on": string | null,"cbte_nro": number,"cbte_tipo": number,"created_at": string,"created_by": string,"environment": string,"id": string,"idempotency_key": string,"imp_iva": number,"imp_neto": number,"imp_total": number,"iva_breakdown": NonNullable<Json>,"kind": string,"observations": NonNullable<Json>,"original_document_id": string | null,"pto_vta": number,"receiver_doc_number": string,"receiver_doc_type": number,"receiver_vat_condition_id": number,"request_payload": Json | null,"response_payload": Json | null,"sale_id": string,"sent_at": string | null,"status": string
@@ -468,6 +488,26 @@ isOneToOne: false
     },{
       foreignKeyName: "fiscal_settings_updated_by_fkey"
       columns: ["updated_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"padron_lookups": {
+                  Row: {
+                    "created_at": string,"id": string,"outcome": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"id"?: string,"outcome": string,"user_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"id"?: string,"outcome"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "padron_lookups_user_id_fkey"
+      columns: ["user_id"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
@@ -1462,6 +1502,22 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "fiscal_documents"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"fiscal_padron_lookup_log":
+{ Args: { "p_outcome": string,"p_user_id": string }; Returns: string
+                           },
+"fiscal_receiver_save":
+{ Args: { "p_address": string,"p_document_id": string,"p_name": string }; Returns: {
+              "address": string | null,
+"created_at": string,
+"document_id": string,
+"name": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "fiscal_document_receivers"
         isOneToOne: true
         isSetofReturn: false
       } },
