@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Versión | 0.16.3 (§25 datos del comprador en el comprobante fiscal, propuesta; §15.6 reintento de `void_sale` en ventas sin movimientos; §24 venta de productos sin stock cargado, propuesta; §22.6 contingencia con CAEA: base de datos y funciones implementadas sin desplegar, pantallas pendientes; §23 clientes y cuentas corrientes, implementada, con dos correcciones; §22 facturación electrónica ARCA; §21 PLU de balanza en productos, aprobada para implementar; §20 importe manual para productos de balanza y líneas libres, aprobada para implementar; convención de ruta de imágenes de productos, §5.5; propuesta: §18 datos del comercio para el ticket y §19 historial de precios y aumentos masivos; §17 ranking de productos vendidos, aprobada para implementar; rol Programador; ventas y caja §15 implementada en #65; descuentos y métricas §16 aprobada para implementar) |
+| Versión | 0.16.4 (§25 datos del comprador en el comprobante fiscal, propuesta; §15.6 reintento de `void_sale` en ventas sin movimientos; §24 venta de productos sin stock cargado, propuesta; §22.6 contingencia con CAEA: base de datos y funciones implementadas sin desplegar, pantallas pendientes; §23 clientes y cuentas corrientes, implementada, con dos correcciones; §22 facturación electrónica ARCA; §21 PLU de balanza en productos, aprobada para implementar; §20 importe manual para productos de balanza y líneas libres, aprobada para implementar; convención de ruta de imágenes de productos, §5.5; propuesta: §18 datos del comercio para el ticket y §19 historial de precios y aumentos masivos; §17 ranking de productos vendidos, aprobada para implementar; rol Programador; ventas y caja §15 implementada en #65; descuentos y métricas §16 aprobada para implementar) |
 | Estado | **VIGENTE — EL BACKEND CONCUERDA CON OBSERVACIONES (v0.5.2, §14)** |
 | Alcance | Productos, lotes, vencimientos, stock y movimientos; ventas y caja (§15); descuentos por cantidad y métricas de ventas (§16); ranking de productos vendidos (§17); datos del comercio y aumentos de precios (§18 y §19, propuesta) |
 | Fuentes | `CLAUDE.md`, skills `supabase-database`, `inventory-domain`, `security-rls`, `testing-migrations`, `docs/RELEVAMIENTO_RESPUESTAS.md` |
@@ -1127,6 +1127,7 @@ volver a registrar la concordancia.
 | 0.16.1 | 2026-12-02 | §25: respuestas del contador a P-81 (la Factura A y la Factura B con comprador identificado deben llevar apellido y nombre o razón social y domicilio del comprador; la B a consumidor final sin identificar, no) y P-82 (condición sugerida: IVA activo → responsable inscripto, monotributo → monotributista, IVA exento → exento; si no es unívoco, la elige quien factura). Pregunta nueva P-86 sobre bloquear la emisión si faltan esos datos. Sigue sin implementar |
 | 0.16.2 | 2026-12-02 | §25: decisión del dueño sobre P-86: si faltan el nombre o el domicilio en una Factura A o en una B con comprador identificado, **la caja avisa y la emisión sigue**; el servidor no rechaza (se descarta `RECEIVER_DETAILS_REQUIRED`). Sigue sin implementar |
 | 0.16.3 | 2026-12-02 | §25: decisiones del dueño sobre P-83 (**se registra** quién consulta y cuándo, sin el CUIT ni los datos: tabla nueva `padron_lookups`, sin tope de consultas), P-84 (nombre y domicilio se conservan lo que dure el comprobante) y P-85 (se autoriza el servicio en ARCA, primero en homologación). Se descarta el código `PADRON_RATE_LIMITED`. Sigue sin implementar |
+| 0.16.4 | 2026-12-02 | §25: el dueño autorizó el servicio en homologación y se probó (§25.2, «Verificación en homologación»): el ticket de acceso se obtiene y `getPersona_v2` responde. Corrección: la dirección de homologación que da el manual no resuelve; se usa la de `afip.gov.ar`. El domicilio puede venir sin localidad y hay distintos `errorConstancia`. Sigue sin implementar |
 
 ---
 
@@ -2869,8 +2870,8 @@ Fuente: manual del desarrollador **V.4.1** (2026-02-27), <https://www.afip.gob.a
 | Dato | Valor según el manual |
 |---|---|
 | ID del servicio (WSAA) | `ws_sr_constancia_inscripcion` |
-| WSDL de homologación | `https://awshomo.arca.gob.ar/sr-padron/webservices/personaServiceA5?WSDL` |
-| WSDL de producción | `https://aws.arca.gob.ar/sr-padron/webservices/personaServiceA5?WSDL` |
+| WSDL de homologación | `https://awshomo.afip.gov.ar/sr-padron/webservices/personaServiceA5?WSDL` (probado el 2026-12-02). El manual indica `awshomo.arca.gob.ar`, que **hoy no resuelve** |
+| WSDL de producción | `https://aws.arca.gob.ar/sr-padron/webservices/personaServiceA5?WSDL` (la dirección resuelve; **sin probar**; confirmar antes de usarla) |
 | Método | `getPersona_v2(token, sign, cuitRepresentada, idPersona)`; `idPersona` es el CUIT consultado y `cuitRepresentada` debe figurar en el token |
 | Respuesta | `datosGenerales` (`tipoPersona` FISICA o JURIDICA, `nombre` y `apellido` o `razonSocial`, `estadoClave` ACTIVO o INACTIVO, `domicilioFiscal` con `direccion`, `localidad`, `descripcionProvincia` y `codPostal`), `datosRegimenGeneral.impuesto` (por ejemplo IVA es `idImpuesto` 30, con `estadoImpuesto` `AC` si está activo), `datosMonotributo` y `errorConstancia` cuando el CUIT no existe |
 | Alcance | CUIT, CUIL o CDI. **No sirve para DNI** |
@@ -2879,6 +2880,18 @@ Fuente: manual del desarrollador **V.4.1** (2026-02-27), <https://www.afip.gob.a
 
 El manual **no entrega la condición frente al IVA ya resuelta**: solo los impuestos en los que está inscripto. Por eso la condición
 es una sugerencia y la decide quien factura (P-82).
+
+**Verificación en homologación (2026-12-02).** Con el servicio autorizado en WSASS para el certificado de prueba: el método `dummy`
+responde bien; el ticket de acceso del servicio se obtiene (vence a las 12 horas); y `getPersona_v2` responde con HTTP 200. Se
+consultaron cuatro CUIT de ejemplo del manual, y se vio:
+
+- **Persona física con IVA activo** (impuesto 30 en estado `AC`): trae `nombre` y `apellido` y domicilio fiscal completo.
+- **Persona física en monotributo** (impuesto 20 en `AC`, sin IVA activo).
+- **Persona jurídica** con `razonSocial`, sin nombre ni apellido y **sin IVA activo**: no habría sugerencia de condición. Su domicilio
+  venía **sin localidad**: el domicilio se arma con las partes que haya.
+- **El CUIT propio del comercio** devolvió `errorConstancia` con otro motivo («pendiente la constitución del domicilio fiscal
+  electrónico», RG 4280/18) y no con «no existe»: hay más de un mensaje de `errorConstancia`.
+- Sin datos de personas en el repositorio: los XML de la prueba quedaron fuera de él.
 
 ### 25.3 Cambios en la base (aditivos)
 
@@ -2913,8 +2926,9 @@ es una sugerencia y la decide quien factura (P-82).
   unívoca (sujeto no alcanzado, caso especial o información incompleta): ahí la condición la elige quien factura (P-82, respondida).
   El identificador del impuesto «IVA exento» **no figura en el manual del servicio** (sí IVA = 30 y monotributo = 20): se toma de la
   tabla de parámetros de ARCA (`ws_sr_padron_a100`) y se confirma en homologación antes de usarlo. `name` es «apellido nombre» o la razón
-  social; `address`, «dirección, localidad, provincia (CP)».
-- Códigos: `INVALID_CUIT` (400), `PADRON_NOT_FOUND` (404: ARCA informa `errorConstancia`), `PADRON_NOT_AUTHORIZED` (503: el servicio
+  social; `address`, «dirección, localidad, provincia (CP)», **omitiendo lo que falte**.
+- Códigos: `INVALID_CUIT` (400), `PADRON_NOT_FOUND` (404: ARCA informa `errorConstancia`, por inexistente o por otro motivo; se devuelve su mensaje, que no lleva datos
+  de la persona), `PADRON_NOT_AUTHORIZED` (503: el servicio
   no está autorizado para el certificado), `PADRON_UNAVAILABLE` (502/504: ARCA no responde). No hay tope de consultas
   (P-83). Ningún código lleva datos de la persona.
 - **No guarda datos de la persona.** Deja una fila en `padron_lookups` (quién, cuándo y si encontró, no encontró o hubo un error) y
