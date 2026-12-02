@@ -14,6 +14,9 @@ export const WSAA_HOMO_URL = 'https://wsaahomo.afip.gov.ar/ws/services/LoginCms'
 export const WSFE_HOMO_URL = 'https://wswhomo.afip.gov.ar/wsfev1/service.asmx'
 export const WSAA_PROD_URL = 'https://wsaa.afip.gov.ar/ws/services/LoginCms'
 export const WSFE_PROD_URL = 'https://servicios1.afip.gov.ar/wsfev1/service.asmx'
+/** Constancia de inscripción (padrón A5, `ws_sr_constancia_inscripcion`), contrato §25. */
+export const PADRON_HOMO_URL = 'https://awshomo.afip.gov.ar/sr-padron/webservices/personaServiceA5'
+export const PADRON_PROD_URL = 'https://aws.afip.gov.ar/sr-padron/webservices/personaServiceA5'
 
 export type ArcaEnvironment = 'homologacion' | 'produccion'
 
@@ -387,9 +390,9 @@ export function parseCaeSolicitarResponse(xml: string): CaeSolicitarResult {
 // Transporte
 // ---------------------------------------------------------------------------
 
-/** POST SOAP 1.1. Rechaza cualquier URL que no sea una de las cuatro direcciones oficiales conocidas. */
+/** POST SOAP 1.1. Rechaza cualquier URL que no sea una de las direcciones oficiales conocidas. */
 export async function soapPost(url: string, soapAction: string, body: string, fetchImpl: typeof fetch = fetch): Promise<string> {
-  if (![WSAA_HOMO_URL, WSFE_HOMO_URL, WSAA_PROD_URL, WSFE_PROD_URL].includes(url)) {
+  if (![WSAA_HOMO_URL, WSFE_HOMO_URL, WSAA_PROD_URL, WSFE_PROD_URL, PADRON_HOMO_URL, PADRON_PROD_URL].includes(url)) {
     throw new ArcaError('URL_NOT_ALLOWED', 'Dirección de ARCA no permitida')
   }
   const response = await fetchImpl(url, {

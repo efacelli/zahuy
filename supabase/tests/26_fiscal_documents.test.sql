@@ -90,7 +90,7 @@ select is(
 select is(
   (select count(*)::int from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'fiscal\_%'
      and p.prosecdef and p.proconfig @> array['search_path=""']),
-  11, 'las once funciones fiscal_* (cinco de §22 y seis de CAEA) son SECURITY DEFINER con search_path vacío'
+  13, 'las trece funciones fiscal_* (cinco de §22, seis de CAEA y dos de §25) son SECURITY DEFINER con search_path vacío'
 );
 select is(
   (select count(*)::int from unnest(array['select', 'insert', 'update', 'delete']) as op

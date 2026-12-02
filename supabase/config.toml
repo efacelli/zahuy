@@ -433,6 +433,10 @@ verify_jwt = true
 [functions.arca-emitir]
 verify_jwt = true
 
+# Datos del comprador desde el padrón de ARCA (contrato §25). Con la sesión de quien factura.
+[functions.arca-padron]
+verify_jwt = true
+
 # Tarea diaria de la contingencia CAEA. La llama el cron de GitHub Actions con el encabezado x-caea-token (secreto
 # CAEA_CRON_TOKEN), no un usuario: por eso no exige JWT.
 [functions.arca-caea]

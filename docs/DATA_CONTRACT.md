@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Versión | 0.16.4 (§25 datos del comprador en el comprobante fiscal, propuesta; §15.6 reintento de `void_sale` en ventas sin movimientos; §24 venta de productos sin stock cargado, propuesta; §22.6 contingencia con CAEA: base de datos y funciones implementadas sin desplegar, pantallas pendientes; §23 clientes y cuentas corrientes, implementada, con dos correcciones; §22 facturación electrónica ARCA; §21 PLU de balanza en productos, aprobada para implementar; §20 importe manual para productos de balanza y líneas libres, aprobada para implementar; convención de ruta de imágenes de productos, §5.5; propuesta: §18 datos del comercio para el ticket y §19 historial de precios y aumentos masivos; §17 ranking de productos vendidos, aprobada para implementar; rol Programador; ventas y caja §15 implementada en #65; descuentos y métricas §16 aprobada para implementar) |
+| Versión | 0.17.0 (§25 datos del comprador en el comprobante fiscal, implementada con un desvío en §25.9; §15.6 reintento de `void_sale` en ventas sin movimientos; §24 venta de productos sin stock cargado, propuesta; §22.6 contingencia con CAEA: base de datos y funciones implementadas sin desplegar, pantallas pendientes; §23 clientes y cuentas corrientes, implementada, con dos correcciones; §22 facturación electrónica ARCA; §21 PLU de balanza en productos, aprobada para implementar; §20 importe manual para productos de balanza y líneas libres, aprobada para implementar; convención de ruta de imágenes de productos, §5.5; propuesta: §18 datos del comercio para el ticket y §19 historial de precios y aumentos masivos; §17 ranking de productos vendidos, aprobada para implementar; rol Programador; ventas y caja §15 implementada en #65; descuentos y métricas §16 aprobada para implementar) |
 | Estado | **VIGENTE — EL BACKEND CONCUERDA CON OBSERVACIONES (v0.5.2, §14)** |
 | Alcance | Productos, lotes, vencimientos, stock y movimientos; ventas y caja (§15); descuentos por cantidad y métricas de ventas (§16); ranking de productos vendidos (§17); datos del comercio y aumentos de precios (§18 y §19, propuesta) |
 | Fuentes | `CLAUDE.md`, skills `supabase-database`, `inventory-domain`, `security-rls`, `testing-migrations`, `docs/RELEVAMIENTO_RESPUESTAS.md` |
@@ -1128,6 +1128,7 @@ volver a registrar la concordancia.
 | 0.16.2 | 2026-12-02 | §25: decisión del dueño sobre P-86: si faltan el nombre o el domicilio en una Factura A o en una B con comprador identificado, **la caja avisa y la emisión sigue**; el servidor no rechaza (se descarta `RECEIVER_DETAILS_REQUIRED`). Sigue sin implementar |
 | 0.16.3 | 2026-12-02 | §25: decisiones del dueño sobre P-83 (**se registra** quién consulta y cuándo, sin el CUIT ni los datos: tabla nueva `padron_lookups`, sin tope de consultas), P-84 (nombre y domicilio se conservan lo que dure el comprobante) y P-85 (se autoriza el servicio en ARCA, primero en homologación). Se descarta el código `PADRON_RATE_LIMITED`. Sigue sin implementar |
 | 0.16.4 | 2026-12-02 | §25: el dueño autorizó el servicio en homologación y se probó (§25.2, «Verificación en homologación»): el ticket de acceso se obtiene y `getPersona_v2` responde. Corrección: la dirección de homologación que da el manual no resuelve; se usa la de `afip.gov.ar`. El domicilio puede venir sin localidad y hay distintos `errorConstancia`. Sigue sin implementar |
+| 0.17.0 | 2026-12-02 | §25 **implementada** (a pedido de `efacelli`, frontend y backend en el mismo PR). Desvío (§25.9): nombre y domicilio van en una tabla nueva solo-agregado, `fiscal_document_receivers`, escrita por `fiscal_receiver_save` (`service_role`), en lugar de columnas en `fiscal_documents` y parámetros nuevos en `fiscal_begin`/`fiscal_caea_emit`; la función de registro se llama `fiscal_padron_lookup_log`. Código nuevo `INVALID_RECEIVER_DETAILS`. La condición IVA exento todavía no se sugiere. Función `arca-padron` y «Traer datos de ARCA» en la caja y en la facturación de la venta |
 
 ---
 
@@ -2843,9 +2844,10 @@ venta **no anulada**:
 
 ---
 
-## 25. Datos del comprador en el comprobante fiscal (v0.16.0, propuesta)
+## 25. Datos del comprador en el comprobante fiscal (v0.17.0, implementada)
 
-> **Propuesta del backend, a pedido del dueño (2026-12-02). No está implementada: no cambia la base, las funciones ni las pantallas.**
+> **Implementada en v0.17.0 (2026-12-02), con un desvío respecto de la propuesta en la forma de guardar los datos: ver §25.9, que
+> manda sobre §25.1 punto 2 y §25.3.** Propuesta original del backend, a pedido del dueño (2026-12-02).
 > El comercio venía imprimiendo la Factura A con el nombre o razón social, el domicilio, el CUIT y la condición frente al IVA del
 > comprador (sistema anterior). Hoy el comprobante de Zahuy solo trae el CUIT y la condición. Se propone que, al ingresar un CUIT,
 > el sistema traiga los datos de ARCA, el empleado los confirme o corrija, y el comprobante los imprima.
@@ -2981,6 +2983,33 @@ consultaron cuatro CUIT de ejemplo del manual, y se vio:
 - Registro de consultas: cada consulta deja una fila con quién, cuándo y resultado, y sin CUIT ni datos; `padron_lookups` es solo-agregado,
   `authenticated` no escribe, el empleado no la lee y `anon` no accede; matriz de seguridad y huella del backup (tiene `id`).
 - Migración con comprobantes preexistentes en una base descartable: nada cambia.
+
+### 25.9 Implementación (v0.17.0) — desvíos respecto de la propuesta
+
+Manda sobre §25.1 punto 2 y §25.3 donde difieran.
+
+- **Tabla `fiscal_document_receivers`** (en lugar de columnas en `fiscal_documents`): `id` (`uuid`, PK), `document_id` (`uuid`, FK
+  `fiscal_documents`, **único**: una fila por comprobante), `name` (`text`, nulo, 1 a 100 caracteres recortados, sin saltos de línea),
+  `address` (`text`, nulo, 1 a 160, sin saltos de línea; al menos uno de los dos) y `created_at`. Solo-agregado (sin `UPDATE`,
+  `DELETE` ni `TRUNCATE`), auditada al insertar, RLS: la lee quien puede ver el comprobante (misma visibilidad que
+  `fiscal_documents`); `authenticated` solo `SELECT`. La app la lee embebida: `fiscal_documents.select(..., receiver_details:fiscal_document_receivers(name, address))`.
+- **Motivo.** La migración de CAEA (`20261129100000`) está pendiente en producción y recrea `fiscal_begin` con su firma actual: agregarle
+  parámetros ahora dejaría dos firmas al aplicarla. Además así no se toca el trigger de inmutabilidad de `fiscal_documents` y sirve
+  igual para la factura CAEA, que nace autorizada. `fiscal_begin` y `fiscal_caea_emit` **no cambian**.
+- **`fiscal_receiver_save(p_document_id uuid, p_name text, p_address text)`** (`service_role`): recorta; ambos vacíos → no guarda y devuelve
+  nulo; inválidos → `INVALID_RECEIVER_DETAILS`; comprobante inexistente → `INVALID_FISCAL_DOCUMENT`. Si ya había fila devuelve la
+  existente (un reintento no cambia lo impreso). `arca-emitir` la llama después de `fiscal_begin` (y con CAEA, al autorizar); si falla, la
+  emisión sigue (los datos son informativos). La nota de crédito copia los datos de la factura original.
+- **`arca-emitir`** acepta `receiver.name` y `receiver.address` opcionales; más largos o con saltos de línea → `INVALID_RECEIVER` (400).
+  Sin comprador identificado no se guardan.
+- **Registro de consultas:** la función se llama **`fiscal_padron_lookup_log(p_user_id, p_outcome)`** (no `padron_lookup_log`), por la
+  convención `fiscal_*` de funciones solo para `service_role`. La tabla `padron_lookups` es la de §25.3.
+- **Condición sugerida:** IVA activo → responsable inscripto (1); monotributo → monotributista (6). **IVA exento no se sugiere todavía**
+  (falta confirmar su código en el padrón): queda para elegir a mano, con un aviso.
+- **Direcciones de ARCA:** homologación `awshomo.afip.gov.ar/sr-padron/webservices/personaServiceA5`; producción
+  `aws.afip.gov.ar/sr-padron/webservices/personaServiceA5`. El ambiente lo fija `ARCA_ENVIRONMENT`, como `arca-emitir`.
+- **Pendiente:** autorizar `ws_sr_constancia_inscripcion` en ARCA **producción** con el certificado del comercio. Mientras tanto
+  «Traer datos de ARCA» responde `PADRON_NOT_AUTHORIZED` y los datos se cargan a mano.
 
 ### 25.8 Plan
 

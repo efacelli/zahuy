@@ -118,6 +118,19 @@ export function FiscalTicket({
         )}
         <br />
         Cliente: {docLabel(doc)}
+        {/* Nombre y domicilio del comprador (§25, P-81). */}
+        {doc.receiver_name && (
+          <>
+            <br />
+            <span className={styles.fiscalReceiver}>{doc.receiver_name}</span>
+          </>
+        )}
+        {doc.receiver_address && (
+          <>
+            <br />
+            <span className={styles.fiscalReceiver}>Domicilio: {doc.receiver_address}</span>
+          </>
+        )}
       </p>
       <table>
         <tbody>
