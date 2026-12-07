@@ -170,6 +170,32 @@ describe('ficha del producto', () => {
     expect(within(batches).getByText('No vence')).toBeInTheDocument()
   })
 
+  it('desde la ficha se ingresa mercadería con el producto ya elegido, sin pasar por Movimientos', async () => {
+    const { fake, user } = setup('staff')
+    fake.setRpcResult('receive_stock', { id: 'm-nuevo' })
+    await user.click(await screen.findByRole('button', { name: 'Ingresar mercadería' }))
+    const dialog = await screen.findByRole('dialog', { name: /Ingreso de mercadería/ })
+    expect(within(dialog).getByText(/Yogur frutilla 190 g/)).toBeInTheDocument()
+    await user.type(within(dialog).getByLabelText(/^Cantidad \(/), '24')
+    await user.type(within(dialog).getByLabelText(/^Vencimiento/), addDays(TODAY, 30))
+    await user.click(within(dialog).getByRole('button', { name: 'Revisar' }))
+    const confirm = await screen.findByRole('dialog', { name: 'Confirmar ingreso' })
+    expect(fake.rpc).not.toHaveBeenCalled()
+    await user.click(within(confirm).getByRole('button', { name: 'Registrar ingreso' }))
+    await waitFor(() => expect(fake.rpc).toHaveBeenCalledOnce())
+    const [name, params] = fake.rpc.mock.calls[0] as [string, Record<string, unknown>]
+    expect(name).toBe('receive_stock')
+    expect(params).toMatchObject({ p_product_id: ID, p_quantity: 24, p_expires_on: addDays(TODAY, 30), p_received_on: TODAY })
+  })
+
+  it('un producto inactivo no ofrece ingresar mercadería', async () => {
+    const fake = createFakeSupabase(fakeSession(), { role: 'manager' })
+    fake.setTable('v_product_list', [{ ...SUMMARY, is_active: false }])
+    renderApp(`/productos/${ID}`, fake.client)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Yogur frutilla 190 g' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Ingresar mercadería' })).not.toBeInTheDocument()
+  })
+
   it('un producto inexistente lo dice', async () => {
     const fake = createFakeSupabase(fakeSession())
     fake.setTable('v_product_list', [])

@@ -334,7 +334,7 @@ export function ProductForm({ onCreated, onCancel, editing, onSaved, initialBarc
           <>
             <p className={styles.groupHelp}>
               Stock inicial (opcional): si ya hay mercadería, se crea el primer lote. Si no, dejalo vacío y cargalo
-              después desde Movimientos.
+              después con «Ingresar mercadería» en la ficha del producto.
             </p>
             <div className={styles.grid4}>
               <FormField
