@@ -21,6 +21,8 @@ export interface CustomerBalance {
   available_credit: number
   last_charge_at: string | null
   last_payment_at: string | null
+  /** Condición frente al IVA (códigos de ARCA, §23.6); null = sin cargar. */
+  vat_condition_id: number | null
 }
 
 export interface AccountMovement {
@@ -46,17 +48,19 @@ export interface CustomerInput {
   is_blocked: boolean
   blocked_reason: string | null
   is_active: boolean
+  vat_condition_id: number | null
 }
 
 const BALANCE_COLUMNS =
   'customer_id, name, document_number, phone, address, notes, credit_limit, is_blocked, blocked_reason, is_active, ' +
-  'over_limit_authorized_until, balance, available_credit, last_charge_at, last_payment_at'
+  'over_limit_authorized_until, balance, available_credit, last_charge_at, last_payment_at, vat_condition_id'
 
 const toBalance = (r: CustomerBalance): CustomerBalance => ({
   ...r,
   credit_limit: Number(r.credit_limit),
   balance: Number(r.balance),
   available_credit: Number(r.available_credit),
+  vat_condition_id: r.vat_condition_id === null || r.vat_condition_id === undefined ? null : Number(r.vat_condition_id),
 })
 
 export async function fetchCustomers(client: SupabaseClient): Promise<CustomerBalance[]> {
@@ -79,6 +83,18 @@ export async function fetchAccountMovements(client: SupabaseClient, customerId: 
     .order('created_at', { ascending: false })
   if (error) throw error
   return ((data ?? []) as AccountMovement[]).map((m) => ({ ...m, amount: Number(m.amount) }))
+}
+
+/** Cliente de una venta fiada (su cargo vigente), o null si no fue a cuenta corriente. */
+export async function fetchSaleCustomerId(client: SupabaseClient, saleId: string): Promise<string | null> {
+  const { data, error } = await client
+    .from('customer_account_charges')
+    .select('customer_id')
+    .eq('sale_id', saleId)
+    .is('voided_at', null)
+    .limit(1)
+  if (error) throw error
+  return ((data ?? []) as { customer_id: string }[])[0]?.customer_id ?? null
 }
 
 export async function createCustomer(client: SupabaseClient, input: CustomerInput): Promise<void> {

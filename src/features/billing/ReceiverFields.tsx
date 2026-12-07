@@ -1,14 +1,17 @@
+import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { FormField } from '../../components/ui/FormField'
 import { Icon } from '../../components/ui/Icon'
 import { useSupabase } from '../../lib/supabase-context'
+import { CUSTOMERS_KEY, fetchCustomers } from '../customers/customers-api'
 import {
   DOC_TYPES,
   RECEIVER_ADDRESS_MAX,
   RECEIVER_NAME_MAX,
   VAT_CONDITIONS,
   lookupPadron,
+  receiverFromCustomer,
   receiverWarning,
   type ReceiverForm,
 } from './billing-api'
@@ -17,6 +20,7 @@ import styles from './Billing.module.css'
 /**
  * Datos del cliente para la factura: sin identificar sale a consumidor final (Factura B). Identificado, lleva además
  * nombre y domicilio (P-81), que con un CUIT se pueden traer del padrón de ARCA (§25) y siempre se pueden corregir.
+ * Si el cliente está guardado (§23), se elige de la lista y se completan sus datos y su condición frente al IVA (§23.6).
  */
 export function ReceiverFields({
   idPrefix,
@@ -39,6 +43,26 @@ export function ReceiverFields({
   const cuit = value.docNumber.replace(/\D/g, '')
   const canLookup = value.docType === DOC_TYPES.CUIT && cuit.length === 11
   const warning = receiverWarning(value)
+  const customers = useQuery({
+    queryKey: CUSTOMERS_KEY,
+    queryFn: () => fetchCustomers(client),
+    enabled: value.identify,
+    staleTime: 60_000,
+  })
+  const savedCustomers = (customers.data ?? []).filter((c) => c.is_active && c.document_number)
+  const [customerId, setCustomerId] = useState('')
+
+  const pickCustomer = (id: string) => {
+    setCustomerId(id)
+    const customer = savedCustomers.find((c) => c.customer_id === id)
+    if (!customer) return
+    onChange(receiverFromCustomer(customer, value))
+    setLookup(
+      customer.vat_condition_id === null
+        ? { busy: false, tone: 'warn', text: 'El cliente no tiene cargada la condición frente al IVA: revisala o traela de ARCA.' }
+        : { busy: false, tone: 'info', text: 'Datos del cliente guardado. Revisalos antes de facturar.' },
+    )
+  }
 
   async function fetchFromArca() {
     setLookup({ busy: true, tone: null, text: null })
@@ -72,6 +96,18 @@ export function ReceiverFields({
       </label>
       {value.identify && (
         <div className={styles.fields}>
+          {savedCustomers.length > 0 && (
+            <FormField label="Cliente guardado" htmlFor={`${idPrefix}-customer`} hint="Opcional: completa los datos con la ficha del cliente.">
+              <select id={`${idPrefix}-customer`} className="select" value={customerId} onChange={(e) => pickCustomer(e.target.value)}>
+                <option value="">Elegí un cliente…</option>
+                {savedCustomers.map((c) => (
+                  <option key={c.customer_id} value={c.customer_id}>
+                    {c.name} ({c.document_number})
+                  </option>
+                ))}
+              </select>
+            </FormField>
+          )}
           <FormField label="Condición frente al IVA" htmlFor={`${idPrefix}-vat`}>
             <select
               id={`${idPrefix}-vat`}

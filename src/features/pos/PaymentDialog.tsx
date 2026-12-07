@@ -8,7 +8,15 @@ import { formatMoney } from '../../lib/format'
 import { toAppError } from '../../lib/errors'
 import { useSupabase } from '../../lib/supabase-context'
 import { usePermissions } from '../auth/useProfile'
-import { EMPTY_RECEIVER, FISCAL_SETTINGS_KEY, fetchFiscalSettings, receiverError, type ReceiverForm } from '../billing/billing-api'
+import {
+  EMPTY_RECEIVER,
+  FISCAL_SETTINGS_KEY,
+  fetchFiscalSettings,
+  receiverError,
+  receiverFromCustomer,
+  type ReceiverForm,
+  type SavedCustomer,
+} from '../billing/billing-api'
 import { ReceiverFields } from '../billing/ReceiverFields'
 import { newIdempotencyKey } from '../../lib/idempotency'
 import { CUSTOMERS_KEY, fetchCustomers, registerAccountSale } from '../customers/customers-api'
@@ -96,6 +104,12 @@ export function PaymentDialog({
   const customer = activeCustomers.find((c) => c.customer_id === customerId) ?? null
   const accountErrors = isAccount && !customer ? ['Elegí el cliente de la cuenta corriente.'] : []
   const errors = [...plan.errors, ...accountErrors]
+
+  /** Factura a un cliente de cuenta corriente (§23.6): sus datos se completan si todavía no se cargó otro comprador. */
+  function prefillReceiver(from: SavedCustomer | null, invoicingNow: boolean) {
+    if (!invoicingNow || !from?.document_number || receiver.identify) return
+    setReceiver(receiverFromCustomer(from, receiver))
+  }
 
   const update = (methodId: string, patch: Partial<PaymentDraft>) =>
     setDrafts(current.map((d) => (d.method.id === methodId ? { ...d, ...patch } : d)))
@@ -342,6 +356,7 @@ export function PaymentDialog({
             value={customerId}
             onChange={(e) => {
               setCustomerId(e.target.value)
+              prefillReceiver(activeCustomers.find((c) => c.customer_id === e.target.value) ?? null, invoicing)
               setOverLimit(false)
               setAllowOverLimit(false)
             }}
@@ -377,7 +392,11 @@ export function PaymentDialog({
             <Button variant={receipt === 'internal' ? 'primary' : 'secondary'} aria-pressed={receipt === 'internal'} onClick={() => setReceipt('internal')}>
               Ticket interno
             </Button>
-            <Button variant={receipt === 'invoice' ? 'primary' : 'secondary'} aria-pressed={receipt === 'invoice'} onClick={() => setReceipt('invoice')}>
+            <Button variant={receipt === 'invoice' ? 'primary' : 'secondary'} aria-pressed={receipt === 'invoice'} onClick={() => {
+                setReceipt('invoice')
+                prefillReceiver(customer, canInvoice)
+              }}
+            >
               Factura (ARCA)
             </Button>
           </span>
@@ -388,7 +407,12 @@ export function PaymentDialog({
       )}
       {invoicing && (
         <div className={styles.receiver}>
-          <ReceiverFields idPrefix="pay-bill" value={receiver} onChange={setReceiver} error={showErrors ? receiverProblem : null} />
+          <ReceiverFields
+            idPrefix="pay-bill"
+            value={receiver}
+            onChange={setReceiver}
+            error={showErrors ? receiverProblem : null}
+          />
         </div>
       )}
 

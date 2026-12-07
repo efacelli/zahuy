@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Versión | 0.17.0 (§25 datos del comprador en el comprobante fiscal, implementada con un desvío en §25.9; §15.6 reintento de `void_sale` en ventas sin movimientos; §24 venta de productos sin stock cargado, propuesta; §22.6 contingencia con CAEA: base de datos y funciones implementadas sin desplegar, pantallas pendientes; §23 clientes y cuentas corrientes, implementada, con dos correcciones; §22 facturación electrónica ARCA; §21 PLU de balanza en productos, aprobada para implementar; §20 importe manual para productos de balanza y líneas libres, aprobada para implementar; convención de ruta de imágenes de productos, §5.5; propuesta: §18 datos del comercio para el ticket y §19 historial de precios y aumentos masivos; §17 ranking de productos vendidos, aprobada para implementar; rol Programador; ventas y caja §15 implementada en #65; descuentos y métricas §16 aprobada para implementar) |
+| Versión | 0.18.0 (§23.6 condición frente al IVA del cliente y factura con sus datos; §25 datos del comprador en el comprobante fiscal, implementada con un desvío en §25.9; §15.6 reintento de `void_sale` en ventas sin movimientos; §24 venta de productos sin stock cargado, propuesta; §22.6 contingencia con CAEA: base de datos y funciones implementadas sin desplegar, pantallas pendientes; §23 clientes y cuentas corrientes, implementada, con dos correcciones; §22 facturación electrónica ARCA; §21 PLU de balanza en productos, aprobada para implementar; §20 importe manual para productos de balanza y líneas libres, aprobada para implementar; convención de ruta de imágenes de productos, §5.5; propuesta: §18 datos del comercio para el ticket y §19 historial de precios y aumentos masivos; §17 ranking de productos vendidos, aprobada para implementar; rol Programador; ventas y caja §15 implementada en #65; descuentos y métricas §16 aprobada para implementar) |
 | Estado | **VIGENTE — EL BACKEND CONCUERDA CON OBSERVACIONES (v0.5.2, §14)** |
 | Alcance | Productos, lotes, vencimientos, stock y movimientos; ventas y caja (§15); descuentos por cantidad y métricas de ventas (§16); ranking de productos vendidos (§17); datos del comercio y aumentos de precios (§18 y §19, propuesta) |
 | Fuentes | `CLAUDE.md`, skills `supabase-database`, `inventory-domain`, `security-rls`, `testing-migrations`, `docs/RELEVAMIENTO_RESPUESTAS.md` |
@@ -1129,6 +1129,7 @@ volver a registrar la concordancia.
 | 0.16.3 | 2026-12-02 | §25: decisiones del dueño sobre P-83 (**se registra** quién consulta y cuándo, sin el CUIT ni los datos: tabla nueva `padron_lookups`, sin tope de consultas), P-84 (nombre y domicilio se conservan lo que dure el comprobante) y P-85 (se autoriza el servicio en ARCA, primero en homologación). Se descarta el código `PADRON_RATE_LIMITED`. Sigue sin implementar |
 | 0.16.4 | 2026-12-02 | §25: el dueño autorizó el servicio en homologación y se probó (§25.2, «Verificación en homologación»): el ticket de acceso se obtiene y `getPersona_v2` responde. Corrección: la dirección de homologación que da el manual no resuelve; se usa la de `afip.gov.ar`. El domicilio puede venir sin localidad y hay distintos `errorConstancia`. Sigue sin implementar |
 | 0.17.0 | 2026-12-02 | §25 **implementada** (a pedido de `efacelli`, frontend y backend en el mismo PR). Desvío (§25.9): nombre y domicilio van en una tabla nueva solo-agregado, `fiscal_document_receivers`, escrita por `fiscal_receiver_save` (`service_role`), en lugar de columnas en `fiscal_documents` y parámetros nuevos en `fiscal_begin`/`fiscal_caea_emit`; la función de registro se llama `fiscal_padron_lookup_log`. Código nuevo `INVALID_RECEIVER_DETAILS`. La condición IVA exento todavía no se sugiere. Función `arca-padron` y «Traer datos de ARCA» en la caja y en la facturación de la venta |
+| 0.18.0 | 2026-12-07 | §23.6 (a pedido de `efacelli`): columna nueva `customers.vat_condition_id smallint` nula (códigos de ARCA 1, 4, 5, 6, 7, 13, 16), editable por encargado y dueño; `v_customer_balances` la suma al final. La caja y el detalle de la venta completan la factura con los datos del cliente guardado (migración `20261207100000_customer_vat_condition.sql`) |
 
 ---
 
@@ -2682,7 +2683,7 @@ Etapa futura 4 adelantada a pedido de `efacelli` (2026-11-24). Migración
 **`customers`** (RLS; lee todo usuario activo; inserta y edita encargado/dueño con permisos por columna; no se
 borra; auditada): `id`, `name` (1–80), `document_number` (opcional, 7–11 dígitos, único), `phone`, `address`,
 `notes`, `credit_limit numeric(12,2) ≥ 0` (default 0), `is_blocked`, `blocked_reason`, `is_active`,
-`over_limit_authorized_until`, `over_limit_authorized_by` (solo por RPC), columnas comunes (§2.5).
+`over_limit_authorized_until`, `over_limit_authorized_by` (solo por RPC), columnas comunes (§2.5), `vat_condition_id` (v0.18.0, §23.6).
 
 **`customer_account_charges`** (solo lectura para la app): `id`, `sale_id` (único, FK `sales`), `sale_number`
 (copia), `customer_id`, `amount > 0` (lo pagado con `account`), `over_limit`, `created_at`, `created_by`,
@@ -2728,6 +2729,23 @@ Precisiones (v0.13.1, migración `20261125100000_customer_accounts_fixes.sql`):
 
 `CUSTOMER_NOT_FOUND`, `ACCOUNT_BLOCKED`, `CREDIT_LIMIT_EXCEEDED`, `ACCOUNT_PAYMENT_REQUIRED`,
 `ACCOUNT_CUSTOMER_REQUIRED`, `PAYMENT_EXCEEDS_BALANCE`, `PAYMENT_NOT_FOUND`.
+
+### 23.6 Condición frente al IVA y factura al cliente guardado (v0.18.0)
+
+A pedido de `efacelli` (2026-12-07). Migración `20261207100000_customer_vat_condition.sql`; pruebas
+`supabase/tests/33_customer_vat_condition.test.sql`.
+
+- **`customers.vat_condition_id smallint`**, **nula** (los clientes existentes quedan sin cargar). Valores: los códigos de
+  condición frente al IVA de ARCA que ya usa `fiscal_documents.receiver_vat_condition_id` (§22): 1 responsable inscripto,
+  4 IVA exento, 5 consumidor final, 6 monotributo, 7 sujeto no categorizado, 13 monotributista social, 16 monotributo
+  trabajador independiente promovido (`customers_vat_condition_check`). La cargan y editan encargado y dueño (permiso por
+  columna, misma política que el resto de la ficha); queda en la auditoría.
+- **`v_customer_balances`** suma `vat_condition_id` como **última** columna.
+- **Factura:** al facturar se puede elegir un cliente guardado (activo y con documento) y se completan documento (11 dígitos
+  = CUIT, si no DNI), nombre, domicilio y condición. Una venta a cuenta corriente lo hace sola: al cobrar con «Factura»
+  y en «Facturar…» del detalle de la venta (cliente del cargo vigente). Sin condición cargada: con DNI queda consumidor
+  final; con CUIT se deja la elegida y se avisa para revisarla o traerla de ARCA (§25). Todo se puede corregir antes de
+  emitir. **No cambia** lo que se envía a ARCA ni `arca-emitir`.
 
 ---
 

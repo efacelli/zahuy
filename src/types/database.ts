@@ -321,14 +321,14 @@ isOneToOne: false
                   ]
                 },"customers": {
                   Row: {
-                    "address": string | null,"blocked_reason": string | null,"created_at": string,"created_by": string | null,"credit_limit": number,"document_number": string | null,"id": string,"is_active": boolean,"is_blocked": boolean,"name": string,"notes": string | null,"over_limit_authorized_by": string | null,"over_limit_authorized_until": string | null,"phone": string | null,"updated_at": string,"updated_by": string | null
+                    "address": string | null,"blocked_reason": string | null,"created_at": string,"created_by": string | null,"credit_limit": number,"document_number": string | null,"id": string,"is_active": boolean,"is_blocked": boolean,"name": string,"notes": string | null,"over_limit_authorized_by": string | null,"over_limit_authorized_until": string | null,"phone": string | null,"updated_at": string,"updated_by": string | null,"vat_condition_id": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "address"?: string | null,"blocked_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"credit_limit"?: number,"document_number"?: string | null,"id"?: string,"is_active"?: boolean,"is_blocked"?: boolean,"name": string,"notes"?: string | null,"over_limit_authorized_by"?: string | null,"over_limit_authorized_until"?: string | null,"phone"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "address"?: string | null,"blocked_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"credit_limit"?: number,"document_number"?: string | null,"id"?: string,"is_active"?: boolean,"is_blocked"?: boolean,"name": string,"notes"?: string | null,"over_limit_authorized_by"?: string | null,"over_limit_authorized_until"?: string | null,"phone"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"vat_condition_id"?: number | null
                   }
                   Update: {
-                    "address"?: string | null,"blocked_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"credit_limit"?: number,"document_number"?: string | null,"id"?: string,"is_active"?: boolean,"is_blocked"?: boolean,"name"?: string,"notes"?: string | null,"over_limit_authorized_by"?: string | null,"over_limit_authorized_until"?: string | null,"phone"?: string | null,"updated_at"?: string,"updated_by"?: string | null
+                    "address"?: string | null,"blocked_reason"?: string | null,"created_at"?: string,"created_by"?: string | null,"credit_limit"?: number,"document_number"?: string | null,"id"?: string,"is_active"?: boolean,"is_blocked"?: boolean,"name"?: string,"notes"?: string | null,"over_limit_authorized_by"?: string | null,"over_limit_authorized_until"?: string | null,"phone"?: string | null,"updated_at"?: string,"updated_by"?: string | null,"vat_condition_id"?: number | null
                   }
                   Relationships: [
                     {
@@ -1102,7 +1102,7 @@ isOneToOne: false
                   ]
                 },"v_customer_balances": {
                   Row: {
-                    "address": string | null,"available_credit": number | null,"balance": number | null,"blocked_reason": string | null,"credit_limit": number,"customer_id": string,"document_number": string | null,"is_active": boolean,"is_blocked": boolean,"last_charge_at": string | null,"last_payment_at": string | null,"name": string,"notes": string | null,"over_limit_authorized_until": string | null,"phone": string | null
+                    "address": string | null,"available_credit": number | null,"balance": number | null,"blocked_reason": string | null,"credit_limit": number,"customer_id": string,"document_number": string | null,"is_active": boolean,"is_blocked": boolean,"last_charge_at": string | null,"last_payment_at": string | null,"name": string,"notes": string | null,"over_limit_authorized_until": string | null,"phone": string | null,"vat_condition_id": number | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -1240,7 +1240,8 @@ isOneToOne: false
 "over_limit_authorized_until": string | null,
 "phone": string | null,
 "updated_at": string,
-"updated_by": string | null
+"updated_by": string | null,
+"vat_condition_id": number | null
             }
                           SetofOptions: {
         from: "*"
