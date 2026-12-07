@@ -19,6 +19,7 @@ import { fetchProductBatches, type BatchAlertRow } from '../alerts/alerts-api'
 import { usePermissions } from '../auth/useProfile'
 import { fetchMovementHistory, type MovementHistoryRow } from '../movements/movements-api'
 import { BoxCountDialog } from './BoxCountDialog'
+import { ReceiveStockDialog } from '../movements/ReceiveStockDialog'
 import { fetchProductSummary } from './list-api'
 import { PriceHistorySection } from './PriceHistorySection'
 import { ProductImageCard } from './ProductImageCard'
@@ -34,6 +35,8 @@ export function ProductDetailPage() {
   const permissions = usePermissions()
   const today = todayInAppTimeZone()
   const [editingBoxes, setEditingBoxes] = useState(false)
+  /** Ingreso de mercadería sin pasar por Movimientos ni Carga de inventario. */
+  const [receiving, setReceiving] = useState(false)
 
   const product = useQuery({ queryKey: ['products', 'detail', id], queryFn: () => fetchProductSummary(client, id) })
   const batches = useQuery({ queryKey: ['products', 'batches', id], queryFn: () => fetchProductBatches(client, id) })
@@ -99,6 +102,11 @@ export function ProductDetailPage() {
         description={`SKU ${p.sku}${p.barcode ? ` · Código de barras ${p.barcode}` : ''}${p.legacy_code ? ` · Código anterior ${p.legacy_code}` : ''}${p.scale_plu ? ` · PLU ${p.scale_plu}` : ''}`}
         actions={
           <>
+            {permissions.receiveStock && p.is_active && (
+              <Button variant="primary" onClick={() => setReceiving(true)}>
+                Ingresar mercadería
+              </Button>
+            )}
             {permissions.updateBoxCount && <Button onClick={() => setEditingBoxes(true)}>Actualizar cajas</Button>}
             {permissions.manageInventory && (
               <Link to={`/productos/${p.id}/editar`} className={pageStyles.linkButton}>
@@ -189,6 +197,19 @@ export function ProductDetailPage() {
       {permissions.manageInventory && <PriceHistorySection productId={p.id} productName={p.name} vatRate={p.vat_rate} />}
 
       <BoxCountDialog product={editingBoxes ? p : null} onClose={() => setEditingBoxes(false)} />
+      <ReceiveStockDialog
+        open={receiving}
+        onClose={() => setReceiving(false)}
+        initialProduct={{
+          id: p.id,
+          sku: p.sku,
+          name: p.name,
+          sale_unit: p.sale_unit,
+          units_per_box: p.units_per_box,
+          is_active: p.is_active,
+          barcode: p.barcode,
+        }}
+      />
     </>
   )
 }

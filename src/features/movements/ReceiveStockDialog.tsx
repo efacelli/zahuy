@@ -26,21 +26,23 @@ import styles from './Movements.module.css'
 interface ReceiveStockDialogProps {
   open: boolean
   onClose: () => void
+  /** Producto ya elegido (desde su ficha): se puede cambiar igual. */
+  initialProduct?: ProductOption | null
 }
 
 /** Ingreso de mercadería: crea un lote nuevo con su vencimiento (contrato §8.1). */
-export function ReceiveStockDialog({ open, onClose }: ReceiveStockDialogProps) {
+export function ReceiveStockDialog({ open, onClose, initialProduct = null }: ReceiveStockDialogProps) {
   if (!open) return null
-  return <ReceiveStockContent onClose={onClose} />
+  return <ReceiveStockContent onClose={onClose} initialProduct={initialProduct} />
 }
 
-function ReceiveStockContent({ onClose }: { onClose: () => void }) {
+function ReceiveStockContent({ onClose, initialProduct }: { onClose: () => void; initialProduct: ProductOption | null }) {
   const client = useSupabase()
   const toast = useToast()
   const refresh = useRefreshStock()
   const today = todayInAppTimeZone()
   const [idempotencyKey] = useState(newIdempotencyKey)
-  const [product, setProduct] = useState<ProductOption | null>(null)
+  const [product, setProduct] = useState<ProductOption | null>(initialProduct)
   const [values, setValues] = useState<ReceiveFormValues>(() => emptyReceiveForm(today))
   const [errors, setErrors] = useState<FieldErrors<ReceiveFormValues> & { product?: string }>({})
   const [confirming, setConfirming] = useState(false)
