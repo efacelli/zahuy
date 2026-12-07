@@ -25,6 +25,7 @@ import {
   formatCbteNumber,
   EMPTY_RECEIVER,
   receiverError,
+  receiverFromCustomer,
   toReceiver,
   type EmitOutcome,
   type EmitRequest,
@@ -33,6 +34,7 @@ import {
 } from './billing-api'
 import { FiscalTicket, type FiscalTicketItem } from './FiscalTicket'
 import { ReceiverFields } from './ReceiverFields'
+import { fetchCustomer, fetchSaleCustomerId } from '../customers/customers-api'
 import styles from './Billing.module.css'
 
 /** Cada cuántos segundos se vuelve a consultar un comprobante sin confirmar, y cuántas veces como máximo. */
@@ -66,6 +68,15 @@ export function BillingSection({
   const queryClient = useQueryClient()
   const settings = useQuery({ queryKey: FISCAL_SETTINGS_KEY, queryFn: () => fetchFiscalSettings(client), staleTime: 60_000 })
   const documents = useQuery({ queryKey: documentsKey(saleId), queryFn: () => fetchSaleDocuments(client, saleId) })
+  /** Si la venta fue a cuenta corriente, su cliente completa la factura (§23.6). Si no se puede leer, se carga a mano. */
+  const saleCustomer = useQuery({
+    queryKey: ['sale-customer', saleId],
+    queryFn: async () => {
+      const id = await fetchSaleCustomerId(client, saleId).catch(() => null)
+      return id ? fetchCustomer(client, id).catch(() => null) : null
+    },
+    staleTime: 300_000,
+  })
   const contingency = useQuery({ queryKey: CONTINGENCY_KEY, queryFn: () => fetchActiveContingency(client), staleTime: 30_000 })
   const caeaIds = (documents.data ?? []).filter((d) => d.authorization_kind === 'CAEA').map((d) => d.id)
   const reports = useQuery({
@@ -169,7 +180,8 @@ export function BillingSection({
   function openForm(action: EmitRequest['action']) {
     setMessage(null)
     setFormError(null)
-    setReceiver(EMPTY_RECEIVER)
+    const known = saleCustomer.data
+    setReceiver(known?.document_number ? receiverFromCustomer(known, EMPTY_RECEIVER) : EMPTY_RECEIVER)
     setOpen({ action, key: newIdempotencyKey() })
   }
 

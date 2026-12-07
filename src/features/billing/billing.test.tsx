@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { createFakeSupabase, fakeSession } from '../../test/fakeSupabase'
 import { renderApp } from '../../test/renderApp'
-import { arcaQrUrl, emitFiscalDocument, fiscalMessage, formatCbteNumber, receiverError, validateFiscalSettings, type FiscalDocumentRow } from './billing-api'
+import { arcaQrUrl, emitFiscalDocument, fiscalMessage, formatCbteNumber, receiverError, receiverFromCustomer, validateFiscalSettings, EMPTY_RECEIVER, type FiscalDocumentRow } from './billing-api'
 
 const SALE: Record<string, unknown> = {
   id: 'sale-14',
@@ -133,6 +133,30 @@ describe('facturación en el detalle de la venta', () => {
     expect(options.body).toMatchObject({ action: 'invoice', sale_id: 'sale-14' })
     expect(options.body.idempotency_key).toEqual(expect.any(String))
     expect(options.body.receiver).toBeUndefined()
+  })
+
+  it('una venta fiada se factura con los datos guardados del cliente (§23.6)', async () => {
+    const { fake, user } = setup()
+    fake.setTable('customer_account_charges', [{ id: 'ch-1', sale_id: 'sale-14', customer_id: 'cus-3', voided_at: null }])
+    fake.setTable('v_customer_balances', [
+      { customer_id: 'cus-3', name: 'Comercio Ficticio SA', document_number: '30000000007', phone: null, address: 'Calle Falsa 123',
+        notes: null, credit_limit: 5000, is_blocked: false, blocked_reason: null, is_active: true, over_limit_authorized_until: null,
+        balance: 1000, available_credit: 4000, last_charge_at: null, last_payment_at: null, vat_condition_id: 1 },
+    ])
+    fake.setFunctionResult('arca-emitir', 200, { ok: true, status: 'authorized', inProgress: false, document: { ...DOC, cbte_tipo: 1 } })
+    const dialog = await openSale(user)
+    const section = await within(dialog).findByRole('region', { name: 'Facturación electrónica' })
+    await waitFor(() => expect(fake.from).toHaveBeenCalledWith('v_customer_balances'))
+    await user.click(within(section).getByRole('button', { name: 'Facturar…' }))
+    expect(within(section).getByLabelText(/Identificar al cliente/)).toBeChecked()
+    expect(within(section).getByLabelText(/Condición frente al IVA/)).toHaveValue('1')
+    expect(within(section).getByLabelText(/^Número/)).toHaveValue('30000000007')
+    await user.click(within(section).getByRole('button', { name: 'Emitir factura' }))
+    await waitFor(() => expect(fake.functions.invoke).toHaveBeenCalledOnce())
+    const options = fake.functions.invoke.mock.calls[0]![1] as { body: Record<string, unknown> }
+    expect(options.body.receiver).toEqual({
+      docType: 80, docNumber: '30000000007', vatConditionId: 1, name: 'Comercio Ficticio SA', address: 'Calle Falsa 123',
+    })
   })
 
   it('identificar al cliente con Factura A exige el CUIT antes de llamar a la función', async () => {
@@ -456,5 +480,21 @@ describe('configuración fiscal: punto de venta', () => {
     await user.click(within(panel).getByRole('button', { name: 'Guardar' }))
     expect(await within(panel).findByText('Falta el punto de venta para activar la facturación.')).toBeInTheDocument()
     expect(fake.writes.some((w) => w.table === 'fiscal_settings')).toBe(false)
+  })
+})
+
+describe('receiverFromCustomer (§23.6)', () => {
+  const base = { name: 'Cliente Ficticio', address: null, vat_condition_id: null }
+  it('11 dígitos es CUIT y usa la condición guardada', () => {
+    expect(receiverFromCustomer({ ...base, document_number: '30000000007', vat_condition_id: 6 }, EMPTY_RECEIVER)).toMatchObject({
+      identify: true, docType: 80, docNumber: '30000000007', vatConditionId: 6, name: 'Cliente Ficticio', address: '',
+    })
+  })
+  it('DNI sin condición queda consumidor final; CUIT sin condición conserva la elegida', () => {
+    expect(receiverFromCustomer({ ...base, document_number: '20111222' }, { ...EMPTY_RECEIVER, vatConditionId: 1 }).vatConditionId).toBe(5)
+    expect(receiverFromCustomer({ ...base, document_number: '30000000007' }, { ...EMPTY_RECEIVER, vatConditionId: 1 }).vatConditionId).toBe(1)
+  })
+  it('una condición desconocida no se usa', () => {
+    expect(receiverFromCustomer({ ...base, document_number: '20111222', vat_condition_id: 99 }, EMPTY_RECEIVER).vatConditionId).toBe(5)
   })
 })

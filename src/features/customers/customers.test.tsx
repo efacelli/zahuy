@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { createFakeSupabase, fakeSession } from '../../test/fakeSupabase'
 import { renderApp } from '../../test/renderApp'
 
@@ -20,6 +20,17 @@ const JUANA = {
   available_credit: 3500,
   last_charge_at: '2026-11-20T15:00:00Z',
   last_payment_at: null,
+  vat_condition_id: null,
+}
+const EMPRESA = {
+  ...JUANA,
+  customer_id: 'cus-3',
+  name: 'Comercio Ficticio SA',
+  document_number: '30000000007',
+  address: 'Calle Falsa 123, Ciudad',
+  vat_condition_id: 1,
+  balance: 0,
+  available_credit: 5000,
 }
 const BRUNO = { ...JUANA, customer_id: 'cus-2', name: 'Bruno Bloqueado', document_number: null, is_blocked: true, balance: 0, available_credit: 5000 }
 const CASH = { id: 'pm-cash', code: 'cash', name: 'Efectivo', is_cash: true, is_active: true, sort_order: 1 }
@@ -37,7 +48,7 @@ const SESSION = {
 
 function setup(path: string, role: 'manager' | 'staff' = 'manager') {
   const fake = createFakeSupabase(fakeSession(), { role })
-  fake.setTable('v_customer_balances', [{ ...JUANA }, { ...BRUNO }])
+  fake.setTable('v_customer_balances', [{ ...JUANA }, { ...BRUNO }, { ...EMPRESA }])
   fake.setTable('v_customer_account_movements', [
     { customer_id: 'cus-1', kind: 'charge', movement_id: 'ch-1', created_at: '2026-11-20T15:00:00Z', amount: 1500, sale_number: 7,
       payment_method_name: null, reference: null, over_limit: false, voided_at: null, void_reason: null },
@@ -70,6 +81,7 @@ describe('clientes y cuentas corrientes (§23)', () => {
     await user.type(within(dialog).getByLabelText(/^Nombre/), 'Carla Nueva')
     await user.type(within(dialog).getByLabelText(/^DNI o CUIT/), '30.111.222')
     await user.type(within(dialog).getByLabelText(/^Límite de crédito/), '20000')
+    await user.selectOptions(within(dialog).getByLabelText(/Condición frente al IVA/), '6')
     await user.click(within(dialog).getByRole('button', { name: 'Guardar' }))
     await waitFor(() => expect(fake.writes.some((w) => w.table === 'customers' && w.op === 'insert')).toBe(true))
     expect(fake.writes.find((w) => w.table === 'customers')?.payload).toMatchObject({
@@ -77,7 +89,21 @@ describe('clientes y cuentas corrientes (§23)', () => {
       document_number: '30111222',
       credit_limit: 20000,
       is_blocked: false,
+      vat_condition_id: 6,
     })
+  })
+
+  it('editar un cliente conserva su condición y se puede dejar sin cargar (§23.6)', async () => {
+    const { fake, user } = setup('/clientes')
+    await screen.findByRole('table', { name: 'Clientes con cuenta corriente' })
+    await user.click(await screen.findByRole('link', { name: 'Comercio Ficticio SA' }))
+    await user.click(await screen.findByRole('button', { name: /Editar/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Editar Comercio Ficticio SA' })
+    expect(within(dialog).getByLabelText(/Condición frente al IVA/)).toHaveValue('1')
+    await user.selectOptions(within(dialog).getByLabelText(/Condición frente al IVA/), '')
+    await user.click(within(dialog).getByRole('button', { name: 'Guardar' }))
+    await waitFor(() => expect(fake.writes.some((w) => w.table === 'customers' && w.op === 'update')).toBe(true))
+    expect(fake.writes.find((w) => w.op === 'update')?.payload).toMatchObject({ vat_condition_id: null })
   })
 
   it('el empleado ve los clientes pero no los administra', async () => {
@@ -145,5 +171,71 @@ describe('clientes y cuentas corrientes (§23)', () => {
       p_allow_over_limit: false,
       p_payments: [{ payment_method_id: 'pm-account', amount: 1000, tendered_amount: null, reference: null }],
     })
+  })
+})
+
+describe('factura a un cliente guardado (§23.6)', () => {
+  // La caja recuerda la sesión elegida: cada prueba empieza desde la lista de cajas.
+  beforeEach(() => window.localStorage.clear())
+  function setupInvoice() {
+    const ctx = setup('/caja', 'staff')
+    ctx.fake.setTable('fiscal_settings', [{ id: 'fs-1', environment: 'produccion', pto_vta: 11 }])
+    ctx.fake.setTable('fiscal_documents', [])
+    ctx.fake.setFunctionResult('arca-emitir', 503, { ok: false, code: 'TICKET_UNAVAILABLE' })
+    return ctx
+  }
+  async function openPayment(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole('button', { name: 'Vender en Caja 1' }))
+    await user.type(await screen.findByLabelText('Código o producto'), '7790000000017{Enter}')
+    await screen.findByRole('table', { name: 'Productos del carrito' })
+    await user.type(screen.getByLabelText('Código o producto'), '{Enter}')
+    return screen.findByRole('dialog', { name: 'Cobrar' })
+  }
+
+  it('fiado a un cliente con CUIT y condición: la factura sale con sus datos sin cargarlos', async () => {
+    const { fake, user } = setupInvoice()
+    const dialog = await openPayment(user)
+    await user.click(within(dialog).getByRole('button', { name: 'Todo con Cuenta corriente' }))
+    await user.selectOptions(within(dialog).getByLabelText('Cliente'), 'cus-3')
+    await user.click(within(dialog).getByRole('button', { name: 'Factura (ARCA)' }))
+
+    await waitFor(() => expect(within(dialog).getByLabelText(/^Número/)).toHaveValue('30000000007'))
+    expect(within(dialog).getByLabelText(/Identificar al cliente/)).toBeChecked()
+    expect(within(dialog).getByLabelText(/Tipo de documento/)).toHaveValue('80')
+    expect(within(dialog).getByLabelText(/Condición frente al IVA/)).toHaveValue('1')
+    expect(within(dialog).getByLabelText(/Nombre o razón social/)).toHaveValue('Comercio Ficticio SA')
+    expect(within(dialog).getByLabelText(/^Domicilio/)).toHaveValue('Calle Falsa 123, Ciudad')
+
+    fake.setRpcResult('register_account_sale', { id: 'sale-9', sale_number: 21, total_amount: 1000, created_at: '2026-12-07T15:00:00Z' })
+    await user.click(within(dialog).getByRole('button', { name: 'Confirmar y facturar' }))
+    await screen.findByRole('dialog', { name: 'Venta n.º 21 registrada' })
+    await waitFor(() => expect(fake.functions.invoke.mock.calls.some((c) => c[0] === 'arca-emitir')).toBe(true))
+    const emit = fake.functions.invoke.mock.calls.find((c) => c[0] === 'arca-emitir')![1] as { body: Record<string, unknown> }
+    expect(emit.body.receiver).toEqual({
+      docType: 80,
+      docNumber: '30000000007',
+      vatConditionId: 1,
+      name: 'Comercio Ficticio SA',
+      address: 'Calle Falsa 123, Ciudad',
+    })
+  })
+
+  it('cobro común: se elige el cliente guardado; sin condición cargada avisa y con DNI queda consumidor final', async () => {
+    const { user } = setupInvoice()
+    const dialog = await openPayment(user)
+    await user.click(within(dialog).getByRole('button', { name: 'Factura (ARCA)' }))
+    await user.click(within(dialog).getByLabelText(/Identificar al cliente/))
+    const picker = await within(dialog).findByLabelText(/Cliente guardado/)
+    // Solo clientes activos con documento: Bruno no tiene documento.
+    expect(within(picker).queryByRole('option', { name: /Bruno/ })).not.toBeInTheDocument()
+    await user.selectOptions(picker, 'cus-1')
+    expect(within(dialog).getByLabelText(/Tipo de documento/)).toHaveValue('96')
+    expect(within(dialog).getByLabelText(/^Número/)).toHaveValue('20111222')
+    expect(within(dialog).getByLabelText(/Condición frente al IVA/)).toHaveValue('5')
+    expect(within(dialog).getByLabelText(/Nombre o razón social/)).toHaveValue('Juana Ficticia')
+    expect(within(dialog).getByText(/no tiene cargada la condición frente al IVA/)).toBeInTheDocument()
+    // Sin domicilio en la ficha: el aviso de §25 sigue y no bloquea.
+    expect(within(dialog).getByRole('note')).toHaveTextContent(/Falta el domicilio/)
+    expect(within(dialog).getByRole('button', { name: 'Confirmar y facturar' })).toBeEnabled()
   })
 })

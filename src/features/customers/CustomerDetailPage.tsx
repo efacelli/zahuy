@@ -25,6 +25,7 @@ import {
   type AccountMovement,
 } from './customers-api'
 import styles from './Customers.module.css'
+import { VAT_CONDITIONS } from '../billing/billing-api'
 
 type ColumnKey = 'date' | 'detail' | 'charge' | 'payment' | 'actions'
 
@@ -105,7 +106,14 @@ export function CustomerDetailPage() {
     <>
       <PageHeader
         title={c.name}
-        description={[c.document_number && `DNI/CUIT ${c.document_number}`, c.phone, c.address].filter(Boolean).join(' · ')}
+        description={[
+          c.document_number && `DNI/CUIT ${c.document_number}`,
+          VAT_CONDITIONS.find((v) => v.id === c.vat_condition_id)?.label,
+          c.phone,
+          c.address,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
         actions={
           <>
             <Link to="/clientes">Volver a clientes</Link>

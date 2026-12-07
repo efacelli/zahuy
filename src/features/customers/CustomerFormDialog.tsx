@@ -7,6 +7,7 @@ import { useToast } from '../../components/ui/toast-context'
 import { toAppError } from '../../lib/errors'
 import { parseDecimalInput } from '../../lib/numbers'
 import { useSupabase } from '../../lib/supabase-context'
+import { VAT_CONDITIONS } from '../billing/billing-api'
 import { createCustomer, CUSTOMERS_KEY, updateCustomer, type CustomerBalance, type CustomerInput } from './customers-api'
 import styles from './Customers.module.css'
 
@@ -21,6 +22,8 @@ export function CustomerFormDialog({ customer, onClose }: { customer: CustomerBa
   const [doc, setDoc] = useState(customer?.document_number ?? '')
   const [phone, setPhone] = useState(customer?.phone ?? '')
   const [address, setAddress] = useState(customer?.address ?? '')
+  /** Condición frente al IVA (§23.6): '' = sin cargar. */
+  const [vat, setVat] = useState(customer?.vat_condition_id ? String(customer.vat_condition_id) : '')
   const [notes, setNotes] = useState(customer?.notes ?? '')
   const [limit, setLimit] = useState(customer ? String(customer.credit_limit).replace('.', ',') : '')
   const [blocked, setBlocked] = useState(customer?.is_blocked ?? false)
@@ -62,6 +65,7 @@ export function CustomerFormDialog({ customer, onClose }: { customer: CustomerBa
       is_blocked: blocked,
       blocked_reason: blocked ? orNull(blockedReason) : null,
       is_active: active,
+      vat_condition_id: vat === '' ? null : Number(vat),
     })
   }
 
@@ -99,6 +103,20 @@ export function CustomerFormDialog({ customer, onClose }: { customer: CustomerBa
         </FormField>
         <FormField label="Dirección" htmlFor="cus-address">
           <input id="cus-address" className="input" maxLength={120} value={address} onChange={(e) => setAddress(e.target.value)} />
+        </FormField>
+        <FormField
+          label="Condición frente al IVA"
+          htmlFor="cus-vat"
+          hint="Para facturarle sin volver a preguntar. Responsable inscripto y monotributo llevan Factura A con CUIT."
+        >
+          <select id="cus-vat" className="select" value={vat} onChange={(e) => setVat(e.target.value)}>
+            <option value="">Sin cargar</option>
+            {VAT_CONDITIONS.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label} (Factura {c.factura})
+              </option>
+            ))}
+          </select>
         </FormField>
         <FormField
           label="Límite de crédito"

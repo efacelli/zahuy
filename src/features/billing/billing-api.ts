@@ -103,6 +103,33 @@ export const EMPTY_RECEIVER: ReceiverForm = {
   address: '',
 }
 
+/** Lo que hace falta de un cliente guardado (§23) para facturarle. */
+export interface SavedCustomer {
+  name: string
+  document_number: string | null
+  address: string | null
+  vat_condition_id: number | null
+}
+
+/**
+ * Datos de la factura a partir de un cliente guardado (§23.6): 11 dígitos es CUIT, si no DNI. Sin condición cargada,
+ * con CUIT queda la que estaba elegida (se revisa o se trae de ARCA) y con DNI, consumidor final.
+ */
+export function receiverFromCustomer(customer: SavedCustomer, current: ReceiverForm): ReceiverForm {
+  const digits = (customer.document_number ?? '').replace(/\D/g, '')
+  const docType = digits.length === 11 ? DOC_TYPES.CUIT : DOC_TYPES.DNI
+  const known = VAT_CONDITIONS.some((c) => c.id === customer.vat_condition_id)
+  const fallback = docType === DOC_TYPES.CUIT ? current.vatConditionId : 5
+  return {
+    identify: true,
+    docType,
+    docNumber: digits,
+    vatConditionId: known ? (customer.vat_condition_id as number) : fallback,
+    name: customer.name.slice(0, RECEIVER_NAME_MAX),
+    address: (customer.address ?? '').slice(0, RECEIVER_ADDRESS_MAX),
+  }
+}
+
 export const RECEIVER_NAME_MAX = 100
 export const RECEIVER_ADDRESS_MAX = 160
 
