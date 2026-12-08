@@ -12,6 +12,7 @@ import { newIdempotencyKey } from '../../lib/idempotency'
 import { useSupabase } from '../../lib/supabase-context'
 import {
   emptyReceiveForm,
+  expiredOnReceiveWarning,
   optional,
   receiveQuantity,
   validateReceive,
@@ -116,6 +117,11 @@ function ReceiveStockContent({ onClose, initialProduct }: { onClose: () => void;
         </p>
       )}
 
+      {confirming && product && expiredOnReceiveWarning(values.expires_on, today) && (
+        <p className={styles.expiredWarning} role="alert">
+          <Icon name="warning" size={18} /> {expiredOnReceiveWarning(values.expires_on, today)}
+        </p>
+      )}
       {confirming && product ? (
         <dl className={styles.summary}>
           <dt>Producto</dt>

@@ -22,7 +22,7 @@ import { FreeItemDialog } from './FreeItemDialog'
 import {
   fetchDiscountRule,
   fetchSellable,
-  fetchSellableStock,
+  fetchStockForSale,
   findSellableByBarcode,
   supportsManualLines,
   supportsSaleWithoutStock,
@@ -30,6 +30,7 @@ import {
 } from './pos-api'
 import { ScaleItemDialog } from './ScaleItemDialog'
 import { SaleSavedNotice, SaleTicket } from './SaleTicket'
+import { formatDate } from '../../lib/dates'
 import styles from './Pos.module.css'
 
 const SCAN_FIELD = 'pos-scan'
@@ -71,14 +72,19 @@ export function SaleScreen({ session, onLeave }: { session: OpenSession; onLeave
   /** Avisa (no bloquea) si el carrito pide más de lo que hay cargado. `quantity` = lo que va a quedar en el carrito. */
   async function checkStock(product: CartProduct, quantity: number) {
     try {
-      const available = await fetchSellableStock(client, product.id)
+      const { sellable: available, expired, expiredOn } = await fetchStockForSale(client, product.id)
       setStock((prev) => ({ ...prev, [product.id]: available }))
       if (quantity <= available) return
       const have = available > 0 ? ` (hay ${formatNumber(available)})` : ''
+      // Hay stock cargado pero vencido: casi siempre un vencimiento mal escrito al cargarlo. Se dice, no "sin stock".
+      const why =
+        expired > 0
+          ? `tiene ${formatNumber(expired)} cargado con vencimiento pasado${expiredOn ? ` (${formatDate(expiredOn)})` : ''} y lo vencido no se vende${have}. Revisá la fecha del lote en la ficha del producto`
+          : `sin stock cargado${have}`
       setMessage(
         withoutStockEnabled
-          ? { tone: 'warn', text: `${product.name}: sin stock cargado${have}. Se vende igual y queda anotado para el encargado.` }
-          : { tone: 'error', text: `${product.name}: no hay stock cargado suficiente${have}. La venta no se va a poder cobrar.` },
+          ? { tone: 'warn', text: `${product.name}: ${why}. Se vende igual y queda anotado para el encargado.` }
+          : { tone: 'error', text: `${product.name}: ${expired > 0 ? why : `no hay stock cargado suficiente${have}`}. La venta no se va a poder cobrar.` },
       )
     } catch {
       // Sin el dato no se avisa: la base igual registra el faltante (o rechaza, sin la migración).

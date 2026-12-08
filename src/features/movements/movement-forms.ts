@@ -1,6 +1,6 @@
 import { MOVEMENT_TYPE_INFO, type MovementType } from '../../domain/movements'
 import { SALE_UNIT_LABEL, isIntegerUnit, type SaleUnit } from '../../domain/units'
-import { isIsoDate, todayInAppTimeZone } from '../../lib/dates'
+import { formatDate, isIsoDate, todayInAppTimeZone } from '../../lib/dates'
 import { decimalsInInput, parseDecimalInput } from '../../lib/numbers'
 
 /** Validaciones previas al envío; la base vuelve a validar todo (§8). */
@@ -53,6 +53,15 @@ export function validateReceive(
   if (v.batch_number.trim().length > 60) errors.batch_number = 'El número de lote admite hasta 60 caracteres.'
   if (v.notes.length > 500) errors.notes = 'Las observaciones admiten hasta 500 caracteres.'
   return errors
+}
+
+/**
+ * Aviso (no bloquea) si el vencimiento ya pasó: ese lote queda vencido y la caja no lo cuenta como stock para vender.
+ * Casi siempre es un año mal escrito (por ejemplo 2026 en lugar de 2028).
+ */
+export function expiredOnReceiveWarning(expiresOn: string, today = todayInAppTimeZone()): string | null {
+  if (!isIsoDate(expiresOn) || expiresOn >= today) return null
+  return `El vencimiento (${formatDate(expiresOn)}) ya pasó: este stock queda vencido y la caja no lo va a poder vender. Revisá el año antes de confirmar.`
 }
 
 /** Cantidad en unidades de venta que se envía a `receive_stock`. */

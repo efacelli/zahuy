@@ -195,15 +195,31 @@ export async function supportsSaleWithoutStock(client: SupabaseClient): Promise<
  * calcula la base (`v_batch_status`); acá solo se suma. Es para avisar en la caja: la que decide es `register_sale`.
  */
 export async function fetchSellableStock(client: SupabaseClient, productId: string): Promise<number> {
+  return (await fetchStockForSale(client, productId)).sellable
+}
+
+/** Lo vendible y, aparte, lo que hay cargado pero vencido (con el vencimiento más reciente), para que la caja lo explique. */
+export interface StockForSale {
+  sellable: number
+  expired: number
+  /** Vencimiento más reciente de los lotes vencidos con saldo (YYYY-MM-DD), o null. */
+  expiredOn: string | null
+}
+
+export async function fetchStockForSale(client: SupabaseClient, productId: string): Promise<StockForSale> {
   const { data, error } = await client
     .from('v_batch_status')
-    .select('quantity_available, expiry_status')
+    .select('quantity_available, expiry_status, expires_on')
     .eq('product_id', productId)
     .gt('quantity_available', 0)
   if (error) throw error
-  return ((data ?? []) as { quantity_available: number | string; expiry_status: string | null }[])
-    .filter((b) => b.expiry_status !== 'expired')
-    .reduce((sum, b) => sum + Number(b.quantity_available), 0)
+  const rows = (data ?? []) as { quantity_available: number | string; expiry_status: string | null; expires_on: string | null }[]
+  const expiredRows = rows.filter((b) => b.expiry_status === 'expired')
+  return {
+    sellable: rows.filter((b) => b.expiry_status !== 'expired').reduce((sum, b) => sum + Number(b.quantity_available), 0),
+    expired: expiredRows.reduce((sum, b) => sum + Number(b.quantity_available), 0),
+    expiredOn: expiredRows.map((b) => b.expires_on ?? '').sort().at(-1) || null,
+  }
 }
 
 /** Producto por kilo con su PLU de balanza (§21), o null si no tiene. */

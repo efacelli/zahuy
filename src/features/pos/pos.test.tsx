@@ -610,14 +610,14 @@ describe('caja: venta sin stock cargado (§24, P-80)', () => {
     // Un lote vigente con 1 u. y uno vencido con 5 (no cuenta).
     fake.setTable('v_batch_status', [
       { product_id: YOGUR.id, quantity_available: 1, expiry_status: 'expires_upcoming' },
-      { product_id: YOGUR.id, quantity_available: 5, expiry_status: 'expired' },
+      { product_id: YOGUR.id, quantity_available: 5, expiry_status: 'expired', expires_on: '2026-02-08' },
     ])
     fake.setRpcResult('register_sale', { id: 'sale-ns', sale_number: 40, total_amount: 1236.99, created_at: '2026-11-30T15:00:00Z' })
     await enterSale(user)
 
     await user.type(scanField(), '3*7790000000017{Enter}')
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Yogur frutilla: sin stock cargado (hay 1). Se vende igual y queda anotado para el encargado.',
+      'Yogur frutilla: tiene 5 cargado con vencimiento pasado (08/02/2026) y lo vencido no se vende (hay 1). Revisá la fecha del lote en la ficha del producto. Se vende igual y queda anotado para el encargado.',
     )
     const cart = screen.getByRole('table', { name: 'Productos del carrito' })
     expect(within(cart).getByText(/Sin stock cargado/)).toHaveTextContent('Sin stock cargado (hay 1)')
@@ -629,6 +629,16 @@ describe('caja: venta sin stock cargado (§24, P-80)', () => {
     expect(fake.rpc.mock.calls[0]![1]).toMatchObject({
       p_items: [{ product_id: YOGUR.id, quantity: 3, allow_without_stock: true }],
     })
+  })
+
+  it('sin ningún lote dice "sin stock cargado"', async () => {
+    const { fake, user } = setup()
+    fake.setTable('v_batch_status', [])
+    await enterSale(user)
+    await user.type(scanField(), '7790000000017{Enter}')
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Yogur frutilla: sin stock cargado. Se vende igual y queda anotado para el encargado.',
+    )
   })
 
   it('con stock suficiente no avisa', async () => {

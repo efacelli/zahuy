@@ -29,18 +29,17 @@ export const NAV_ITEMS: NavItem[] = [
     description: 'Aperturas, cierres y arqueos de cada caja.',
     permission: 'viewDashboard',
   },
-  { path: '/productos', label: 'Productos', icon: 'products', description: 'Catálogo, lotes y vencimientos.' },
+  {
+    path: '/productos',
+    label: 'Productos',
+    icon: 'products',
+    description: 'Catálogo, lotes y vencimientos, y cargar inventario con el lector.',
+  },
   {
     path: '/movimientos',
     label: 'Movimientos de stock',
     icon: 'movements',
     description: 'Ingresos, salidas, ajustes, mermas, daños y devoluciones.',
-  },
-  {
-    path: '/inventario',
-    label: 'Carga de inventario',
-    icon: 'inbox',
-    description: 'Cargar el stock recorriendo las góndolas con el lector.',
   },
   { path: '/alertas', label: 'Alertas', icon: 'alerts', description: 'Lotes próximos a vencer y vencidos.' },
   {

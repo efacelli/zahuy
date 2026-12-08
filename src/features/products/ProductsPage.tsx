@@ -21,6 +21,7 @@ import { fetchProductList, type ProductListRow } from './list-api'
 import { hasActiveFilters, parseListParams, serializeListParams, type ProductListParams, type ProductSortKey } from './list-params'
 import { BulkClassifyDialog } from './BulkClassifyDialog'
 import { ProductFilters } from './ProductFilters'
+import { ProductsTabs } from './ProductsTabs'
 import styles from './ProductsPage.module.css'
 
 type ColumnKey = ProductSortKey | 'barcode' | 'vat_rate' | 'status'
@@ -162,6 +163,7 @@ export function ProductsPage() {
           </>
         }
       />
+      <ProductsTabs />
       <ProductFilters params={params} onChange={update} />
       {canManage && total > 0 && (
         <div className={styles.bulkBar}>
