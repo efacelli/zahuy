@@ -13,11 +13,12 @@ import { enterMovesToNextField } from '../../lib/focus-next'
 import { newIdempotencyKey } from '../../lib/idempotency'
 import { useSupabase } from '../../lib/supabase-context'
 import { usePermissions } from '../auth/useProfile'
-import { emptyReceiveForm, receiveQuantity, validateReceive, type FieldErrors, type ReceiveFormValues } from '../movements/movement-forms'
+import { emptyReceiveForm, expiredOnReceiveWarning, receiveQuantity, validateReceive, type FieldErrors, type ReceiveFormValues } from '../movements/movement-forms'
 import { receiveStock, type ProductOption } from '../movements/movements-api'
 import { ProductPicker } from '../movements/ProductPicker'
 import { useRefreshStock } from '../movements/useRefreshStock'
 import { assignBarcode, fetchProductStock } from './inventory-api'
+import { ProductsTabs } from '../products/ProductsTabs'
 import styles from './InventoryCountPage.module.css'
 
 const PRODUCT_FIELD = 'inv-product'
@@ -168,9 +169,10 @@ export function InventoryCountPage() {
   return (
     <>
       <PageHeader
-        title="Carga de inventario"
-        description="Recorré las góndolas con el lector: escaneá, poné la cantidad y el vencimiento, y Enter. Cada producto queda como un lote nuevo."
+        title="Productos"
+        description="Cargar inventario: recorré las góndolas con el lector. Escaneá, poné la cantidad y el vencimiento, y Enter. Cada producto queda como un lote nuevo."
       />
+      <ProductsTabs />
 
       <div className={styles.layout}>
         {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Enter pasa al siguiente campo (focus-next) */}
@@ -298,6 +300,11 @@ export function InventoryCountPage() {
             </div>
           )}
 
+          {product && confirming && expiredOnReceiveWarning(values.expires_on, today) && (
+            <p className={styles.expiredWarning} role="alert">
+              <Icon name="warning" size={18} /> {expiredOnReceiveWarning(values.expires_on, today)}
+            </p>
+          )}
           {product && confirming && (
             <dl className={styles.summary}>
               <dt>Producto</dt>

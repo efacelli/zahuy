@@ -158,7 +158,7 @@ export function UnstockedSalesPage() {
         {resolving && (
           <p>
             <strong>{resolving.product_name}</strong>: se vendieron {formatQuantity(resolving.unstocked_quantity, resolving.sale_unit)}{' '}
-            sin stock. Esto <strong>no mueve stock</strong>: antes cargá el ingreso en Movimientos o en Carga de inventario.
+            sin stock. Esto <strong>no mueve stock</strong>: antes cargá el ingreso en Movimientos o en Productos → Cargar inventario.
           </p>
         )}
         <FormField label="Nota" htmlFor="unstocked-note" error={serverError}>

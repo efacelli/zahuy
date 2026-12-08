@@ -1,4 +1,4 @@
-import type { RouteObject } from 'react-router'
+import { Navigate, type RouteObject } from 'react-router'
 import { LoginPage } from '../features/auth/LoginPage'
 import { RequireAuth } from '../features/auth/RequireAuth'
 import { RequirePermission } from '../features/auth/RequirePermission'
@@ -69,6 +69,8 @@ export const routes: RouteObject[] = [
               </RequirePermission>
             ),
           },
+          // Carga de inventario vive dentro de Productos (2026-12-07); la dirección vieja sigue funcionando.
+          { path: 'productos/inventario', element: <InventoryCountPage /> },
           { path: 'productos/:id', element: <ProductDetailPage /> },
           {
             path: 'productos/:id/editar',
@@ -79,7 +81,7 @@ export const routes: RouteObject[] = [
             ),
           },
           { path: 'movimientos', element: <MovementsPage /> },
-          { path: 'inventario', element: <InventoryCountPage /> },
+          { path: 'inventario', element: <Navigate to="/productos/inventario" replace /> },
           { path: 'alertas', element: <AlertsPage /> },
           { path: 'reposicion', element: <RestockPage /> },
           {

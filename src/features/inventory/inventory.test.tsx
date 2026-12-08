@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { createFakeSupabase, fakeSession } from '../../test/fakeSupabase'
@@ -108,5 +108,31 @@ describe('carga de inventario', () => {
     expect(screen.getByText('Indicá la fecha de vencimiento.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Confirmar ingreso' })).not.toBeInTheDocument()
     expect(fake.rpc).not.toHaveBeenCalled()
+  })
+})
+
+describe('Cargar inventario dentro de Productos', () => {
+  it('avisa (sin bloquear) si el vencimiento ya pasó: casi siempre es el año mal escrito', async () => {
+    const { fake, user } = setup('staff')
+    await user.type(await screen.findByLabelText(/^Producto(?!s)/), '7790000000017{Enter}')
+    await waitFor(() => expect(screen.getByLabelText(/^Cantidad/)).toHaveFocus())
+    await user.keyboard('6{Enter}')
+    await user.type(screen.getByLabelText(/^Vencimiento/), '080226')
+    await user.click(screen.getByRole('button', { name: 'Revisar' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'El vencimiento (08/02/2026) ya pasó: este stock queda vencido y la caja no lo va a poder vender. Revisá el año antes de confirmar.',
+    )
+    await user.click(screen.getByRole('button', { name: 'Confirmar ingreso' }))
+    await waitFor(() => expect(fake.rpc).toHaveBeenCalledOnce())
+  })
+
+  it('la dirección vieja lleva a la pestaña de Productos y el menú ya no tiene "Carga de inventario"', async () => {
+    const fake = createFakeSupabase(fakeSession(), { role: 'staff' })
+    fake.setTable('products', [])
+    renderApp('/inventario', fake.client)
+    const tabs = await screen.findByRole('navigation', { name: 'Secciones de Productos' })
+    expect(within(tabs).getByRole('link', { name: 'Cargar inventario' })).toHaveAttribute('aria-current', 'page')
+    expect(within(tabs).getByRole('link', { name: 'Catálogo' })).toHaveAttribute('href', '/productos')
+    expect(screen.queryByRole('link', { name: /Carga de inventario/ })).not.toBeInTheDocument()
   })
 })
