@@ -94,6 +94,7 @@ insert into t_expected values
   ('fiscal_documents', false, false, false),
   ('customers', true, true, false),
   ('customer_account_charges', false, false, false),
+  ('customer_account_adjustments', false, false, false),
   ('sale_customers', false, false, false),
   ('customer_payments', false, false, false),
   -- Contingencia CAEA (v0.14): se escribe solo por RPC y por la función (service_role).

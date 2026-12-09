@@ -201,6 +201,38 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"customer_account_adjustments": {
+                  Row: {
+                    "amount": number,"created_at": string,"created_by": string,"customer_id": string,"direction": string,"id": string,"idempotency_key": string,"reason": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"created_at"?: string,"created_by"?: string,"customer_id": string,"direction": string,"id"?: string,"idempotency_key": string,"reason": string
+                  }
+                  Update: {
+                    "amount"?: number,"created_at"?: string,"created_by"?: string,"customer_id"?: string,"direction"?: string,"id"?: string,"idempotency_key"?: string,"reason"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "customer_account_adjustments_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "customer_account_adjustments_customer_id_fkey"
+      columns: ["customer_id"]
+isOneToOne: false
+      referencedRelation: "customers"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "customer_account_adjustments_customer_id_fkey"
+      columns: ["customer_id"]
+isOneToOne: false
+      referencedRelation: "v_customer_balances"
+      referencedColumns: ["customer_id"]
+    }
+                  ]
                 },"customer_account_charges": {
                   Row: {
                     "amount": number,"created_at": string,"created_by": string,"customer_id": string,"id": string,"over_limit": boolean,"sale_id": string,"sale_number": number,"voided_at": string | null
@@ -1295,7 +1327,24 @@ isOneToOne: false
                 }
           }
           Functions: {
-            "apply_price_increase":
+            "adjust_customer_balance":
+{ Args: { "p_amount": number,"p_customer_id": string,"p_direction": string,"p_idempotency_key": string,"p_reason": string }; Returns: {
+              "amount": number,
+"created_at": string,
+"created_by": string,
+"customer_id": string,
+"direction": string,
+"id": string,
+"idempotency_key": string,
+"reason": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "customer_account_adjustments"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"apply_price_increase":
 { Args: { "p_brand_ids": (string)[],"p_category_ids": (string)[],"p_excluded_product_ids"?: (string)[],"p_idempotency_key": string,"p_notes"?: string,"p_percent": number,"p_product_ids": (string)[],"p_rounding_multiple"?: number,"p_supplier_ids": (string)[] }; Returns: {
               "brand_ids": (string)[] | null,
 "category_ids": (string)[] | null,

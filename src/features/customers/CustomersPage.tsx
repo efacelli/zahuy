@@ -11,10 +11,10 @@ import { formatMoney } from '../../lib/format'
 import { useSupabase } from '../../lib/supabase-context'
 import { usePermissions } from '../auth/useProfile'
 import { CustomerFormDialog } from './CustomerFormDialog'
-import { CUSTOMERS_KEY, fetchCustomers, type CustomerBalance } from './customers-api'
+import { CUSTOMERS_KEY, fetchCustomers, isOverLimit, type CustomerBalance } from './customers-api'
 import styles from './Customers.module.css'
 
-type ColumnKey = 'name' | 'doc' | 'phone' | 'balance' | 'limit' | 'available' | 'last' | 'status'
+type ColumnKey = 'name' | 'doc' | 'phone' | 'balance' | 'last' | 'status'
 
 const normalize = (s: string) =>
   s
@@ -25,8 +25,9 @@ const normalize = (s: string) =>
 export function CustomerStatus({ c }: { c: CustomerBalance }) {
   if (!c.is_active) return <Badge tone="neutral">Inactivo</Badge>
   if (c.is_blocked) return <Badge tone="danger">Bloqueado</Badge>
-  if (c.balance > c.credit_limit) return <Badge tone="warning">Pasado del límite</Badge>
-  return <Badge tone="success">Habilitado</Badge>
+  if (isOverLimit(c)) return <Badge tone="warning">Pasó su límite</Badge>
+  if (c.balance > 0) return <Badge tone="info">Con deuda</Badge>
+  return <Badge tone="success">Al día</Badge>
 }
 
 export function CustomersPage() {
@@ -49,9 +50,12 @@ export function CustomersPage() {
     { key: 'name', header: 'Cliente', render: (c) => <Link to={`/clientes/${c.customer_id}`}>{c.name}</Link> },
     { key: 'doc', header: 'DNI / CUIT', render: (c) => c.document_number ?? '—' },
     { key: 'phone', header: 'Teléfono', render: (c) => c.phone ?? '—' },
-    { key: 'balance', header: 'Debe', align: 'end', render: (c) => <span className={styles.debt}>{formatMoney(c.balance)}</span> },
-    { key: 'limit', header: 'Límite', align: 'end', render: (c) => formatMoney(c.credit_limit) },
-    { key: 'available', header: 'Disponible', align: 'end', render: (c) => formatMoney(c.available_credit) },
+    {
+      key: 'balance',
+      header: 'Debe',
+      align: 'end',
+      render: (c) => <span className={c.balance > 0 ? styles.debt : styles.muted}>{c.balance > 0 ? formatMoney(c.balance) : 'Nada'}</span>,
+    },
     {
       key: 'last',
       header: 'Último pago',

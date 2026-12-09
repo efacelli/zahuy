@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Versión | 0.19.0 (§23.7 historial de compras de los clientes guardados; §23.6 condición frente al IVA del cliente y factura con sus datos; §25 datos del comprador en el comprobante fiscal, implementada con un desvío en §25.9; §15.6 reintento de `void_sale` en ventas sin movimientos; §24 venta de productos sin stock cargado, propuesta; §22.6 contingencia con CAEA: base de datos y funciones implementadas sin desplegar, pantallas pendientes; §23 clientes y cuentas corrientes, implementada, con dos correcciones; §22 facturación electrónica ARCA; §21 PLU de balanza en productos, aprobada para implementar; §20 importe manual para productos de balanza y líneas libres, aprobada para implementar; convención de ruta de imágenes de productos, §5.5; propuesta: §18 datos del comercio para el ticket y §19 historial de precios y aumentos masivos; §17 ranking de productos vendidos, aprobada para implementar; rol Programador; ventas y caja §15 implementada en #65; descuentos y métricas §16 aprobada para implementar) |
+| Versión | 0.20.0 (§23.8 ajustes de deuda y límite de crédito como alerta; §23.7 historial de compras de los clientes guardados; §23.6 condición frente al IVA del cliente y factura con sus datos; §25 datos del comprador en el comprobante fiscal, implementada con un desvío en §25.9; §15.6 reintento de `void_sale` en ventas sin movimientos; §24 venta de productos sin stock cargado, propuesta; §22.6 contingencia con CAEA: base de datos y funciones implementadas sin desplegar, pantallas pendientes; §23 clientes y cuentas corrientes, implementada, con dos correcciones; §22 facturación electrónica ARCA; §21 PLU de balanza en productos, aprobada para implementar; §20 importe manual para productos de balanza y líneas libres, aprobada para implementar; convención de ruta de imágenes de productos, §5.5; propuesta: §18 datos del comercio para el ticket y §19 historial de precios y aumentos masivos; §17 ranking de productos vendidos, aprobada para implementar; rol Programador; ventas y caja §15 implementada en #65; descuentos y métricas §16 aprobada para implementar) |
 | Estado | **VIGENTE — EL BACKEND CONCUERDA CON OBSERVACIONES (v0.5.2, §14)** |
 | Alcance | Productos, lotes, vencimientos, stock y movimientos; ventas y caja (§15); descuentos por cantidad y métricas de ventas (§16); ranking de productos vendidos (§17); datos del comercio y aumentos de precios (§18 y §19, propuesta) |
 | Fuentes | `CLAUDE.md`, skills `supabase-database`, `inventory-domain`, `security-rls`, `testing-migrations`, `docs/RELEVAMIENTO_RESPUESTAS.md` |
@@ -1129,6 +1129,7 @@ volver a registrar la concordancia.
 | 0.16.3 | 2026-12-02 | §25: decisiones del dueño sobre P-83 (**se registra** quién consulta y cuándo, sin el CUIT ni los datos: tabla nueva `padron_lookups`, sin tope de consultas), P-84 (nombre y domicilio se conservan lo que dure el comprobante) y P-85 (se autoriza el servicio en ARCA, primero en homologación). Se descarta el código `PADRON_RATE_LIMITED`. Sigue sin implementar |
 | 0.16.4 | 2026-12-02 | §25: el dueño autorizó el servicio en homologación y se probó (§25.2, «Verificación en homologación»): el ticket de acceso se obtiene y `getPersona_v2` responde. Corrección: la dirección de homologación que da el manual no resuelve; se usa la de `afip.gov.ar`. El domicilio puede venir sin localidad y hay distintos `errorConstancia`. Sigue sin implementar |
 | 0.17.0 | 2026-12-02 | §25 **implementada** (a pedido de `efacelli`, frontend y backend en el mismo PR). Desvío (§25.9): nombre y domicilio van en una tabla nueva solo-agregado, `fiscal_document_receivers`, escrita por `fiscal_receiver_save` (`service_role`), en lugar de columnas en `fiscal_documents` y parámetros nuevos en `fiscal_begin`/`fiscal_caea_emit`; la función de registro se llama `fiscal_padron_lookup_log`. Código nuevo `INVALID_RECEIVER_DETAILS`. La condición IVA exento todavía no se sugiere. Función `arca-padron` y «Traer datos de ARCA» en la caja y en la facturación de la venta |
+| 0.20.0 | 2026-12-09 | §23.8 (a pedido de `efacelli`): tabla nueva `customer_account_adjustments` y RPC `adjust_customer_balance` (sumar o restar deuda con motivo, cualquier usuario activo); el saldo y `v_customer_account_movements` los incluyen (kinds `adjustment_increase` / `adjustment_decrease`). `register_account_sale` ya no rechaza por límite: marca `over_limit` (límite 0 = sin límite). Códigos nuevos `ADJUSTMENT_EXCEEDS_BALANCE` e `INVALID_ADJUSTMENT` (migración `20261209110000_customer_adjustments.sql`) |
 | 0.19.0 | 2026-12-09 | §23.7 (a pedido de `efacelli`): tabla nueva `sale_customers` (cliente de cada venta, inmutable), RPC `register_customer_sale` (venta común a un cliente guardado), trigger que anota las ventas fiadas y relleno de las existentes, vista `v_customer_purchases`. La caja permite elegir el cliente en cualquier cobro y la ficha muestra el historial (migración `20261209100000_customer_purchases.sql`) |
 | 0.18.0 | 2026-12-07 | §23.6 (a pedido de `efacelli`): columna nueva `customers.vat_condition_id smallint` nula (códigos de ARCA 1, 4, 5, 6, 7, 13, 16), editable por encargado y dueño; `v_customer_balances` la suma al final. La caja y el detalle de la venta completan la factura con los datos del cliente guardado (migración `20261207100000_customer_vat_condition.sql`) |
 
@@ -2767,6 +2768,30 @@ A pedido de `efacelli` (2026-12-09). Migración `20261209100000_customer_purchas
   nula en líneas libres —, `line_total`). Las anuladas siguen, marcadas.
 - **Caja:** al cobrar se puede elegir «Cliente (opcional)» con cualquier medio de pago. **Ficha del cliente:** sección
   «Historial de compras» con fecha, productos y monto, de a 50.
+
+### 23.8 Ajustes de deuda y límite como alerta (v0.20.0)
+
+A pedido de `efacelli` (2026-12-09). Migración `20261209110000_customer_adjustments.sql`; pruebas
+`supabase/tests/35_customer_adjustments.test.sql` (y la 27 actualizada).
+
+| # | Pregunta | Decisión | Estado |
+|---|---|---|---|
+| P-81 | ¿El límite de crédito frena la venta fiada? | **No: es una alerta** (`efacelli`, 2026-12-09). La caja y la ficha avisan; el cargo queda con `over_limit`. Límite 0 = sin límite. El bloqueo manual sigue frenando. Reemplaza la autorización del encargado (`authorize_customer_over_limit` queda, ya no hace falta) | Decidida |
+| P-82 | ¿Quién puede sumar o restar deuda a mano? | **Cualquier usuario activo**, con motivo; queda quién y cuándo (`efacelli`, 2026-12-09). Restar es **sin plata**; si el cliente pagó, es un pago (§23.3), que entra a la caja | Decidida |
+
+- **`customer_account_adjustments`** (RLS: lee todo usuario activo; solo lectura para la app; inmutable): `id`,
+  `idempotency_key` (único), `customer_id`, `direction` (`increase` | `decrease`), `amount > 0` (2 decimales),
+  `reason` (1–200), `created_at`, `created_by`. Un error se corrige con otro ajuste en sentido contrario.
+- **`adjust_customer_balance(p_idempotency_key, p_customer_id, p_direction, p_amount, p_reason) → customer_account_adjustments`**
+  (todos): bloquea al cliente; restar no puede superar la deuda (`ADJUSTMENT_EXCEEDS_BALANCE`). Errores:
+  `INVALID_ADJUSTMENT`, `INVALID_AMOUNT`, `REASON_REQUIRED`, `CUSTOMER_NOT_FOUND`, `IDEMPOTENCY_CONFLICT`. Idempotente.
+- **Saldo:** `private.customer_balance`, `v_customer_balances.balance` (y `available_credit`) suman los ajustes; un pago
+  sigue sin poder superar la deuda.
+- **`v_customer_account_movements`:** mismas columnas; filas nuevas con `kind` `adjustment_increase` /
+  `adjustment_decrease` y el motivo en `reference`.
+- **Pantallas:** la lista de clientes muestra lo que debe (sin límite ni disponible). La ficha muestra la deuda grande,
+  «Registrar pago», «Sumar a la deuda» y «Restar de la deuda», y el estado de cuenta con el saldo después de cada
+  movimiento. El formulario llama al límite «Límite de alerta».
 
 ---
 
