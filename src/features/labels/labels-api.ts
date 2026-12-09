@@ -131,3 +131,12 @@ export function parseCopies(raw: string): number | null {
   const n = Number(raw)
   return n >= 1 && n <= MAX_COPIES ? n : null
 }
+
+/** Precio de góndola: pesos con separador de miles y centavos aparte («$ 1.089» y «00»). */
+export function splitPrice(value: number): { whole: string; cents: string } {
+  const cents = Math.round(value * 100)
+  return {
+    whole: new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 }).format(Math.trunc(cents / 100)),
+    cents: String(Math.abs(cents % 100)).padStart(2, '0'),
+  }
+}

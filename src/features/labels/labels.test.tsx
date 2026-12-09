@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { createFakeSupabase, fakeSession } from '../../test/fakeSupabase'
 import { renderApp } from '../../test/renderApp'
-import { expandLabels, mergeItems, parseCopies, type LabelProduct } from './labels-api'
+import { expandLabels, mergeItems, parseCopies, splitPrice, type LabelProduct } from './labels-api'
 
 const ARCOR = '11111111-1111-4111-8111-111111111111'
 const P1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
@@ -20,7 +20,7 @@ const product = (id: string, name: string, price: number, extra: Partial<LabelPr
   ...extra,
 })
 
-function setup(role: 'manager' | 'staff' = 'manager') {
+function setup(role: 'manager' | 'staff' = 'manager', path = '/etiquetas') {
   const fake = createFakeSupabase(fakeSession(), { role })
   fake.setTable('brands', [{ id: ARCOR, name: 'Arcor', is_active: true }])
   fake.setTable('categories', [])
@@ -46,7 +46,7 @@ function setup(role: 'manager' | 'staff' = 'manager') {
     { ...product(P1, 'Bon o Bon', 1306.8, { barcode: '7790580000001' }), brand_id: ARCOR, is_active: true },
     { ...product(P2, 'Queso cremoso', 9800, { sale_unit: 'kg' }), brand_id: ARCOR, is_active: true },
   ])
-  renderApp('/etiquetas', fake.client)
+  renderApp(path, fake.client)
   return { fake, user: userEvent.setup() }
 }
 
@@ -59,6 +59,13 @@ describe('lista de etiquetas', () => {
     expect(second.added).toBe(1)
     expect(second.items).toHaveLength(2)
     expect(expandLabels([{ product: a, copies: 3 }, { product: b, copies: 1 }]).map((p) => p.id)).toEqual([P1, P1, P1, P2])
+  })
+
+  it('el precio de góndola separa pesos y centavos', () => {
+    expect(splitPrice(1306.8)).toEqual({ whole: '1.306', cents: '80' })
+    expect(splitPrice(18990)).toEqual({ whole: '18.990', cents: '00' })
+    expect(splitPrice(890.05)).toEqual({ whole: '890', cents: '05' })
+    expect(splitPrice(0.99)).toEqual({ whole: '0', cents: '99' })
   })
 
   it('copias de 1 a 50', () => {
@@ -84,7 +91,9 @@ describe('Etiquetas de góndola', () => {
     expect(fake.from.mock.calls.some((c) => c[0] === 'price_history')).toBe(true)
 
     const label = screen.getByRole('article', { name: 'Etiqueta de Bon o Bon' })
-    expect(label).toHaveTextContent('1.306,80')
+    // Estilo góndola: logo, pesos grandes y centavos aparte.
+    expect(within(label).getByRole('img', { name: 'Zahuy' })).toBeInTheDocument()
+    expect(within(label).getByLabelText(/^Precio \$\s1\.306,80$/)).toHaveTextContent(/^\$1\.30680$/)
     expect(label).toHaveTextContent('7790580000001')
     // A granel: precio por kilo.
     expect(screen.getByRole('article', { name: 'Etiqueta de Queso cremoso' })).toHaveTextContent('por kg')
@@ -120,5 +129,22 @@ describe('Etiquetas de góndola', () => {
     expect(screen.queryByLabelText(/^Productos de un aumento/)).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/^Precios que cambiaron desde/)).not.toBeInTheDocument()
     await waitFor(() => expect(fake.from.mock.calls.some((c) => c[0] === 'price_bulk_changes')).toBe(false))
+  })
+
+  it('desde la ficha del producto llega con ese producto listo para imprimir', async () => {
+    const { fake } = setup('staff', `/etiquetas?producto=${P2}`)
+    // El fake no filtra por id: se deja solo el producto pedido.
+    fake.setTable('v_product_list', [{ ...product(P2, 'Queso cremoso', 9800, { sale_unit: 'kg' }), is_active: true }])
+    const list = await screen.findByRole('table', { name: 'Productos para etiquetar' })
+    expect(await within(list).findByText('Queso cremoso')).toBeInTheDocument()
+    expect(screen.getByText(/^1 producto · 1 etiqueta · 1 hoja$/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Imprimir etiquetas' })).toBeEnabled()
+  })
+
+  it('«Sin marca» no se imprime en la etiqueta', async () => {
+    const { fake } = setup('staff', `/etiquetas?producto=${P1}`)
+    fake.setTable('v_product_list', [{ ...product(P1, 'Pan casero', 2800, { brand_name: 'Sin marca' }), is_active: true }])
+    const label = await screen.findByRole('article', { name: 'Etiqueta de Pan casero' })
+    expect(label).not.toHaveTextContent(/sin marca/i)
   })
 })

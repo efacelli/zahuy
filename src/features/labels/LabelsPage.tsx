@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
+import { useSearchParams } from 'react-router'
 import { Button } from '../../components/ui/Button'
 import { DataTable, type Column } from '../../components/ui/DataTable'
 import { FormField } from '../../components/ui/FormField'
@@ -24,10 +25,12 @@ import {
   mergeItems,
   productIdsChangedSince,
   productIdsOfBulkChange,
+  splitPrice,
   type LabelFormat,
   type LabelItem,
   type LabelProduct,
 } from './labels-api'
+import logoMark from '../../assets/brand/zahuy-logo-mark.png'
 import styles from './Labels.module.css'
 
 const FORMAT_KEY = 'zahuy.etiquetas.formato'
@@ -68,6 +71,21 @@ export function LabelsPage() {
   const [categoryId, setCategoryId] = useState('')
   const [bulkId, setBulkId] = useState('')
   const [since, setSince] = useState(today)
+
+  // «Imprimir etiqueta» desde la ficha del producto: /etiquetas?producto=<id> llega con ese producto en la lista.
+  const [searchParams] = useSearchParams()
+  const presetId = searchParams.get('producto')
+  const preset = useQuery({
+    queryKey: ['label-preset', presetId],
+    queryFn: () => fetchLabelProducts(client, [presetId!]),
+    enabled: presetId !== null,
+    staleTime: Infinity,
+  })
+  const [presetApplied, setPresetApplied] = useState<string | null>(null)
+  if (preset.data && presetId && presetApplied !== presetId) {
+    setPresetApplied(presetId)
+    setItems((current) => mergeItems(current, preset.data).items)
+  }
 
   function setFormat(value: LabelFormat) {
     setFormatState(value)
@@ -342,15 +360,26 @@ export function LabelsPage() {
   )
 }
 
+/** «Sin marca» no se imprime en la góndola. */
+const showBrand = (brand: string | null) => Boolean(brand) && brand!.trim().toLowerCase() !== 'sin marca'
+
 function ShelfLabel({ product, printedOn }: { product: LabelProduct; printedOn: string }) {
   const suffix = PRICE_UNIT_SUFFIX[product.sale_unit]
+  const price = splitPrice(product.sale_price_with_vat)
   return (
     <article className={styles.label} aria-label={`Etiqueta de ${product.name}`}>
-      <span className={styles.labelBrand}>{product.brand_name}</span>
+      <header className={styles.labelHeader}>
+        <img className={styles.labelLogo} src={logoMark} alt="Zahuy" />
+      </header>
+      {showBrand(product.brand_name) && <span className={styles.labelBrand}>{product.brand_name}</span>}
       <span className={styles.labelName}>{product.name}</span>
-      <span className={styles.labelPrice}>
-        {formatMoney(product.sale_price_with_vat)}
-        {suffix && <small> {suffix}</small>}
+      <span className={styles.labelPrice} aria-label={`Precio ${formatMoney(product.sale_price_with_vat)}${suffix ? ` ${suffix}` : ''}`}>
+        <span className={styles.labelCurrency}>$</span>
+        <span className={styles.labelWhole}>{price.whole}</span>
+        <span className={styles.labelCents}>
+          <u>{price.cents}</u>
+          {suffix && <small>{suffix}</small>}
+        </span>
       </span>
       <span className={styles.labelMeta}>
         <span>{product.barcode ?? `SKU ${product.sku}`}</span>
