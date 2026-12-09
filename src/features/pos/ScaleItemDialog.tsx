@@ -39,12 +39,15 @@ export function ScaleItemDialog({ label, repeated, onCancel, onAdd }: Props) {
   /** Lo que eligió el cajero; mientras no elija, vale el producto que tiene el PLU de la etiqueta (§21). */
   const [chosenId, setChosenId] = useState<string | null | undefined>(undefined)
   const [weightText, setWeightText] = useState(label ? String(label.weightKg).replace('.', ',') : '')
-  const [amountText, setAmountText] = useState('')
+  /** null = el cajero no lo tocó: vale peso × precio por kilo de Zahuy. */
+  const [amountText, setAmountText] = useState<string | null>(null)
   const [showErrors, setShowErrors] = useState(false)
 
   const term = search.trim().toLowerCase()
   const options = (products.data ?? []).filter((p) => term === '' || p.name.toLowerCase().includes(term) || p.sku.includes(term))
-  const byPlu = label ? (products.data?.find((p) => p.scale_plu === label.plu) ?? null) : null
+  /** La balanza imprime 00000 cuando ese PLU no tiene cargado el código de artículo. */
+  const labelWithoutPlu = label !== null && Number(label.plu) === 0
+  const byPlu = label && !labelWithoutPlu ? (products.data?.find((p) => p.scale_plu === label.plu) ?? null) : null
   const productId = chosenId !== undefined ? chosenId : (byPlu?.id ?? null)
   const product = products.data?.find((p) => p.id === productId) ?? null
   const recognized = chosenId === undefined && byPlu !== null
@@ -60,8 +63,9 @@ export function ScaleItemDialog({ label, repeated, onCancel, onAdd }: Props) {
       : Math.round(weight * 1000) / 1000 !== weight
         ? 'Como máximo 3 decimales (gramos).'
         : null
-  const amount = parseAmount(amountText)
   const catalog = product && weight && !weightError ? catalogTotal(product, weight) : null
+  const amountShown = amountText ?? (catalog !== null ? String(catalog).replace('.', ',') : '')
+  const amount = parseAmount(amountShown)
   const diff = catalog !== null && amount.value !== null ? manualDifference(amount.value, catalog) : null
 
   function confirm() {
@@ -94,7 +98,7 @@ export function ScaleItemDialog({ label, repeated, onCancel, onAdd }: Props) {
         {label ? (
           <p className={styles.scaleInfo}>
             Etiqueta de balanza: <strong>{formatNumber(label.weightKg)} kg</strong>
-            <span className={styles.muted}> · PLU {label.plu}</span>
+            {!labelWithoutPlu && <span className={styles.muted}> · PLU {label.plu}</span>}
           </p>
         ) : (
           <FormField label="Peso (kg)" htmlFor="scale-weight" required error={showErrors ? (weightError ?? undefined) : undefined}>
@@ -107,6 +111,11 @@ export function ScaleItemDialog({ label, repeated, onCancel, onAdd }: Props) {
               onChange={(e) => setWeightText(e.target.value)}
             />
           </FormField>
+        )}
+        {labelWithoutPlu && (
+          <p className={styles.muted}>
+            La etiqueta no trae el número de PLU (la balanza imprimió 00000): elegí el producto de la lista.
+          </p>
         )}
         {recognized && (
           <p className={styles.muted} role="status">
@@ -148,7 +157,11 @@ export function ScaleItemDialog({ label, repeated, onCancel, onAdd }: Props) {
                 type="button"
                 className={`${styles.result} ${p.id === productId ? styles.resultSelected : ''}`}
                 aria-pressed={p.id === productId}
-                onClick={() => setChosenId(p.id)}
+                onClick={() => {
+                  setChosenId(p.id)
+                  // El importe ya sale del peso: con Enter se agrega.
+                  document.getElementById('scale-amount')?.focus()
+                }}
               >
                 <span>{p.name}</span>
                 <span className={styles.muted}>{formatMoney(p.sale_price_with_vat)} / kg</span>
@@ -161,7 +174,7 @@ export function ScaleItemDialog({ label, repeated, onCancel, onAdd }: Props) {
           label="Importe de la etiqueta"
           htmlFor="scale-amount"
           required
-          hint="El importe impreso en la etiqueta, con IVA."
+          hint="Se calcula con el peso y el precio por kilo de Zahuy, con IVA. Si la etiqueta dice otro importe, corregilo."
           error={showErrors ? (amount.error ?? undefined) : undefined}
         >
           <input
@@ -169,7 +182,7 @@ export function ScaleItemDialog({ label, repeated, onCancel, onAdd }: Props) {
             className="input"
             inputMode="decimal"
             autoComplete="off"
-            value={amountText}
+            value={amountShown}
             onChange={(e) => setAmountText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
@@ -179,7 +192,7 @@ export function ScaleItemDialog({ label, repeated, onCancel, onAdd }: Props) {
             }}
           />
         </FormField>
-        {catalog !== null && (
+        {catalog !== null && amountText !== null && (
           <p className={diff?.warn ? styles.scanError : styles.muted} role={diff?.warn ? 'alert' : undefined}>
             Con el precio de Zahuy serían {formatMoney(catalog)}.
             {diff?.warn &&

@@ -447,7 +447,11 @@ describe('caja: balanza y productos sin cargar (§20)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Agregar al carrito' }))
     expect(within(dialog).getByText('Elegí qué producto es.')).toBeInTheDocument()
     await user.click(await within(dialog).findByRole('button', { name: /Queso cremoso/ }))
-    // 0,245 kg × 9000 = 2205; 24.500 difiere más de 20 %: avisa pero deja seguir.
+    // El importe sale solo: 0,245 kg × 9000 = 2205.
+    expect(within(dialog).getByLabelText(/^Importe de la etiqueta/)).toHaveValue('2205')
+    expect(within(dialog).getByLabelText(/^Importe de la etiqueta/)).toHaveFocus()
+    // 24.500 difiere más de 20 %: avisa pero deja seguir.
+    await user.clear(within(dialog).getByLabelText(/^Importe de la etiqueta/))
     await user.type(within(dialog).getByLabelText(/^Importe de la etiqueta/), '24500')
     expect(dialog).toHaveTextContent('2.205,00')
     expect(dialog).toHaveTextContent(/difiere 1.011 %.*Se puede cobrar igual/)
@@ -543,13 +547,20 @@ describe('caja: el PLU de la etiqueta reconoce el producto (§21)', () => {
     expect(note).toHaveTextContent('Producto reconocido por el PLU 00005: Queso cremoso')
     await waitFor(() => expect(within(dialog).getByLabelText(/^Importe de la etiqueta/)).toHaveFocus())
     expect(within(dialog).getByRole('button', { name: /Queso cremoso/ })).toHaveAttribute('aria-pressed', 'true')
-    // Solo falta el importe de la etiqueta: se agrega sin elegir el producto.
-    await user.type(within(dialog).getByLabelText(/^Importe de la etiqueta/), '2327,50')
-    await user.click(within(dialog).getByRole('button', { name: 'Agregar al carrito' }))
+    // El importe ya viene calculado: se agrega con Enter.
+    expect(within(dialog).getByLabelText(/^Importe de la etiqueta/)).toHaveValue('2205')
+    await user.type(within(dialog).getByLabelText(/^Importe de la etiqueta/), '{Enter}')
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await user.type(scanField(), '2000005002458{Enter}')
+    const again = await screen.findByRole('dialog', { name: 'Producto de balanza' })
+    await user.clear(within(again).getByLabelText(/^Importe de la etiqueta/))
+    await user.type(within(again).getByLabelText(/^Importe de la etiqueta/), '2327,50')
+    await user.click(within(again).getByRole('button', { name: 'Agregar al carrito' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.getByLabelText('Total')).toHaveTextContent('4.532,50')
     const cart = screen.getByRole('table', { name: 'Productos del carrito' })
-    expect(within(cart).getByText(/Queso cremoso/)).toBeInTheDocument()
-    expect(within(cart).getByText(/Importe de etiqueta/)).toBeInTheDocument()
+    expect(within(cart).getAllByText(/Queso cremoso/)).toHaveLength(2)
+    expect(within(cart).getAllByText(/Importe de etiqueta/)).toHaveLength(2)
   })
 
   it('el cajero puede cambiarlo si no es', async () => {
@@ -575,6 +586,23 @@ describe('caja: el PLU de la etiqueta reconoce el producto (§21)', () => {
     expect(within(dialog).queryByRole('status')).not.toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'Agregar al carrito' }))
     expect(within(dialog).getByText('Elegí qué producto es.')).toBeInTheDocument()
+  })
+
+  it('etiqueta con PLU 00000 (la balanza no lo cargó): pide elegir y calcula el importe', async () => {
+    const { user } = setupPlu()
+    await enterSale(user)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Producto de balanza' })).toBeEnabled())
+    // Etiqueta real de la Kretz: 2 00000 00220 0 → 0,220 kg sin PLU.
+    await user.type(scanField(), '2000000002200{Enter}')
+    const dialog = await screen.findByRole('dialog', { name: 'Producto de balanza' })
+    expect(dialog).toHaveTextContent('no trae el número de PLU')
+    expect(dialog).not.toHaveTextContent('PLU 00000')
+    await user.click(await within(dialog).findByRole('button', { name: /Jamón cocido/ }))
+    // 0,220 × 12000 = 2640.
+    expect(within(dialog).getByLabelText(/^Importe de la etiqueta/)).toHaveValue('2640')
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(screen.getByLabelText('Total')).toHaveTextContent('2.640,00')
   })
 
   it('con el peso escrito a mano no hay PLU: no se reconoce nada', async () => {
