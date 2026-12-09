@@ -26,7 +26,7 @@ export interface CustomerBalance {
 }
 
 export interface AccountMovement {
-  kind: 'charge' | 'payment'
+  kind: 'charge' | 'payment' | 'adjustment_increase' | 'adjustment_decrease'
   movement_id: string
   created_at: string
   amount: number
@@ -188,4 +188,26 @@ export async function fetchCustomerPurchases(client: SupabaseClient, customerId:
     total_amount: Number(p.total_amount),
     items: (p.items ?? []).map((i) => ({ ...i, quantity: Number(i.quantity), line_total: Number(i.line_total) })),
   }))
+}
+
+/** El límite es una alerta (§23.8): 0 = sin límite. */
+export function isOverLimit(c: { balance: number; credit_limit: number }): boolean {
+  return c.credit_limit > 0 && c.balance > c.credit_limit
+}
+
+export type AdjustmentDirection = 'increase' | 'decrease'
+
+/** Suma o resta un monto a la deuda sin venta ni pago, con motivo (§23.8). Cualquier usuario activo. */
+export async function adjustCustomerBalance(
+  client: SupabaseClient,
+  params: { idempotencyKey: string; customerId: string; direction: AdjustmentDirection; amount: number; reason: string },
+): Promise<void> {
+  const { error } = await client.rpc('adjust_customer_balance', {
+    p_idempotency_key: params.idempotencyKey,
+    p_customer_id: params.customerId,
+    p_direction: params.direction,
+    p_amount: params.amount,
+    p_reason: params.reason,
+  })
+  if (error) throw error
 }

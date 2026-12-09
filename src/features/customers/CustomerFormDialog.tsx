@@ -32,12 +32,12 @@ export function CustomerFormDialog({ customer, onClose }: { customer: CustomerBa
   const [showErrors, setShowErrors] = useState(false)
   const [serverError, setServerError] = useState<string | null>(null)
 
-  const limitValue = parseDecimalInput(limit)
+  const limitValue = limit.trim() === '' ? 0 : parseDecimalInput(limit)
   const docClean = doc.replace(/\D/g, '')
   const errors = {
     name: name.trim() === '' ? 'Escribí el nombre.' : null,
     doc: doc.trim() !== '' && !/^[0-9]{7,11}$/.test(docClean) ? 'DNI o CUIT: de 7 a 11 dígitos.' : null,
-    limit: limitValue === null || limitValue < 0 ? 'Indicá el límite (0 o más).' : null,
+    limit: limitValue === null || limitValue < 0 ? 'El límite tiene que ser 0 o más.' : null,
   }
 
   const save = useMutation({
@@ -119,10 +119,9 @@ export function CustomerFormDialog({ customer, onClose }: { customer: CustomerBa
           </select>
         </FormField>
         <FormField
-          label="Límite de crédito"
+          label="Límite de alerta"
           htmlFor="cus-limit"
-          required
-          hint="Deuda máxima. Para pasarlo hace falta la autorización del encargado o del dueño."
+          hint="Si la deuda pasa este monto, el sistema avisa (no frena la venta). 0 = sin límite."
           error={showErrors ? errors.limit : null}
         >
           <input id="cus-limit" className="input" inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} />

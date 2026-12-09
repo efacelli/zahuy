@@ -100,14 +100,12 @@ select is(
 select is((select count(*)::int from public.customer_account_charges where customer_id = pg_temp.id('C')), 1,
   'el reintento no duplica el cargo');
 
--- Límite: 1.000 + 4.840 = 5.840 > 5.000.
-select throws_ok($$select public.register_account_sale(gen_random_uuid(), pg_temp.id('S'), pg_temp.id('C'), pg_temp.items(4), pg_temp.pay('account', 4840))$$,
-  'P0001', 'CREDIT_LIMIT_EXCEEDED', 'superar el límite se rechaza');
-select throws_ok($$select public.register_account_sale(gen_random_uuid(), pg_temp.id('S'), pg_temp.id('C'), pg_temp.items(4), pg_temp.pay('account', 4840), null, true)$$,
-  'P0001', 'CREDIT_LIMIT_EXCEEDED', 'la empleada no puede autorizarse sola con p_allow_over_limit');
+-- Límite: 1.000 + 4.840 = 5.840 > 5.000. Desde v0.20.0 (§23.8) el límite es una alerta: se registra marcada.
+insert into t_ids select 'V2', (public.register_account_sale(gen_random_uuid(), pg_temp.id('S'), pg_temp.id('C'), pg_temp.items(4), pg_temp.pay('account', 4840))).id;
+select is((select over_limit from public.customer_account_charges where sale_id = pg_temp.id('V2')), true, 'el cargo queda marcado por encima del límite');
 reset role;
 
--- El encargado autoriza UNA venta por encima del límite.
+-- La autorización del encargado sigue existiendo (ya no hace falta para vender).
 select pg_temp.as_user('00000000-0000-4000-8000-0000000000c1');
 set local role authenticated;
 select isnt((public.authorize_customer_over_limit(pg_temp.id('C'))).over_limit_authorized_until, null, 'el encargado autoriza');
@@ -115,11 +113,6 @@ reset role;
 
 select pg_temp.as_user('00000000-0000-4000-8000-0000000000c2');
 set local role authenticated;
-insert into t_ids select 'V2', (public.register_account_sale(gen_random_uuid(), pg_temp.id('S'), pg_temp.id('C'), pg_temp.items(4), pg_temp.pay('account', 4840))).id;
-select is((select over_limit from public.customer_account_charges where sale_id = pg_temp.id('V2')), true, 'el cargo queda marcado por encima del límite');
-select is((select over_limit_authorized_until from public.customers where id = pg_temp.id('C')), null, 'la autorización se usa una sola vez');
-select throws_ok($$select public.register_account_sale(gen_random_uuid(), pg_temp.id('S'), pg_temp.id('C'), pg_temp.items(1), pg_temp.pay('account', 1210))$$,
-  'P0001', 'CREDIT_LIMIT_EXCEEDED', 'sin una autorización nueva vuelve a rechazarse');
 select is((select balance from public.v_customer_balances where customer_id = pg_temp.id('C')), 5840.00::numeric, 'deuda: 5.840');
 
 -- Pagos en la caja.

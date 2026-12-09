@@ -7,7 +7,6 @@ import { DEFAULT_CASH_STEP } from '../../domain/cash-rounding'
 import { formatMoney } from '../../lib/format'
 import { toAppError } from '../../lib/errors'
 import { useSupabase } from '../../lib/supabase-context'
-import { usePermissions } from '../auth/useProfile'
 import {
   EMPTY_RECEIVER,
   FISCAL_SETTINGS_KEY,
@@ -19,7 +18,7 @@ import {
 } from '../billing/billing-api'
 import { ReceiverFields } from '../billing/ReceiverFields'
 import { newIdempotencyKey } from '../../lib/idempotency'
-import { CUSTOMERS_KEY, fetchCustomers, registerAccountSale, registerCustomerSale } from '../customers/customers-api'
+import { CUSTOMERS_KEY, fetchCustomers, isOverLimit, registerAccountSale, registerCustomerSale } from '../customers/customers-api'
 import { lineName, toSaleItems, type PricedCart } from './cart'
 import { planPayments, type PaymentDraft } from './payment'
 import { fetchPaymentMethods, fetchRoundingMultiple, registerSale, type OpenSession, type PaymentMethod } from './pos-api'
@@ -75,9 +74,6 @@ export function PaymentDialog({
   const [charged, setCharged] = useState<string | null>(null)
   /** Cuenta corriente (§23): cliente elegido y, si supera el límite, la autorización del encargado o el dueño. */
   const [customerId, setCustomerId] = useState('')
-  const [overLimit, setOverLimit] = useState(false)
-  const [allowOverLimit, setAllowOverLimit] = useState(false)
-  const canAuthorize = usePermissions().manageCustomers
   /** Factura ARCA al cobrar (§22): solo se ofrece si la facturación está activada. Por defecto, ticket interno (P-64). */
   const fiscal = useQuery({ queryKey: FISCAL_SETTINGS_KEY, queryFn: () => fetchFiscalSettings(client), staleTime: 60_000 })
   const canInvoice = Boolean(fiscal.data && fiscal.data.environment !== 'off')
@@ -102,6 +98,10 @@ export function PaymentDialog({
   const activeCustomers = (customers.data ?? []).filter((c) => c.is_active)
   const customer = activeCustomers.find((c) => c.customer_id === customerId) ?? null
   const accountErrors = isAccount && !customer ? ['Elegí el cliente de la cuenta corriente.'] : []
+  const accountMethodId = current.find((d) => d.method.code === 'account')?.method.id
+  const accountAmount = plan.payments.find((p) => p.payment_method_id === accountMethodId)?.amount ?? 0
+  /** El límite es una alerta (§23.8): avisa, no frena. */
+  const accountOverLimit = customer !== null && isOverLimit({ balance: customer.balance + accountAmount, credit_limit: customer.credit_limit })
   const errors = [...plan.errors, ...accountErrors]
 
   /** Factura a un cliente de cuenta corriente (§23.6): sus datos se completan si todavía no se cargó otro comprador. */
@@ -139,7 +139,7 @@ export function PaymentDialog({
         p_notes: null,
       }
       if (isAccount && customer)
-        return registerAccountSale(client, { ...params, p_customer_id: customer.customer_id, p_allow_over_limit: allowOverLimit })
+        return registerAccountSale(client, { ...params, p_customer_id: customer.customer_id, p_allow_over_limit: false })
       // Cliente guardado sin fiado: la venta queda en su historial de compras (§23.7).
       return customer ? registerCustomerSale(client, { ...params, p_customer_id: customer.customer_id }) : registerSale(client, params)
     },
@@ -178,15 +178,7 @@ export function PaymentDialog({
         { withTicket },
       )
     },
-    onError: (e) => {
-      const err = toAppError(e)
-      setOverLimit(err.code === 'CREDIT_LIMIT_EXCEEDED')
-      setServerError(
-        err.code === 'CREDIT_LIMIT_EXCEEDED' && !canAuthorize
-          ? `${err.message} Pedile que la autorice desde Clientes y volvé a confirmar.`
-          : err.message,
-      )
-    },
+    onError: (e) => setServerError(toAppError(e).message),
   })
 
   function confirm(withTicket = true) {
@@ -357,8 +349,6 @@ export function PaymentDialog({
             onChange={(e) => {
               setCustomerId(e.target.value)
               prefillReceiver(activeCustomers.find((c) => c.customer_id === e.target.value) ?? null, invoicing)
-              setOverLimit(false)
-              setAllowOverLimit(false)
             }}
           >
             <option value="">{customers.isPending ? 'Cargando clientes…' : isAccount ? 'Elegí el cliente' : 'Sin cliente'}</option>
@@ -366,24 +356,23 @@ export function PaymentDialog({
               <option key={c.customer_id} value={c.customer_id}>
                 {c.name}
                 {c.document_number ? ` (${c.document_number})` : ''}
-                {isAccount && (c.is_blocked ? ' — BLOQUEADO' : ` — disponible ${formatMoney(c.available_credit)}`)}
+                {isAccount && (c.is_blocked ? ' — BLOQUEADO' : c.balance > 0 ? ` — debe ${formatMoney(c.balance)}` : '')}
               </option>
             ))}
           </select>
           {customer && !isAccount && <span className={styles.chargedHint}>La compra queda en el historial del cliente.</span>}
           {customer && isAccount && (
             <span className={styles.chargedHint}>
-              Debe {formatMoney(customer.balance)} · límite {formatMoney(customer.credit_limit)}
-              {customer.over_limit_authorized_until && ' · exceso autorizado por el encargado'}
+              Debe {formatMoney(customer.balance)}
+              {accountAmount > 0 && ` · con esta compra va a deber ${formatMoney(customer.balance + accountAmount)}`}
             </span>
           )}
         </div>
       )}
-      {isAccount && overLimit && canAuthorize && (
-        <label className={styles.payRow}>
-          <input type="checkbox" checked={allowOverLimit} onChange={(e) => setAllowOverLimit(e.target.checked)} />
-          Autorizo esta venta por encima del límite (encargado o dueño)
-        </label>
+      {isAccount && customer && accountOverLimit && (
+        <p className={styles.limitAlert} role="alert">
+          Alerta: con esta compra pasa su límite de {formatMoney(customer.credit_limit)}. Se puede fiar igual.
+        </p>
       )}
 
       {canInvoice && (

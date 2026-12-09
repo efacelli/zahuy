@@ -80,7 +80,7 @@ describe('clientes y cuentas corrientes (§23)', () => {
     expect(within(dialog).getByText('Escribí el nombre.')).toBeInTheDocument()
     await user.type(within(dialog).getByLabelText(/^Nombre/), 'Carla Nueva')
     await user.type(within(dialog).getByLabelText(/^DNI o CUIT/), '30.111.222')
-    await user.type(within(dialog).getByLabelText(/^Límite de crédito/), '20000')
+    await user.type(within(dialog).getByLabelText(/^Límite de alerta/), '20000')
     await user.selectOptions(within(dialog).getByLabelText(/Condición frente al IVA/), '6')
     await user.click(within(dialog).getByRole('button', { name: 'Guardar' }))
     await waitFor(() => expect(fake.writes.some((w) => w.table === 'customers' && w.op === 'insert')).toBe(true))
@@ -114,8 +114,8 @@ describe('clientes y cuentas corrientes (§23)', () => {
 
   it('cobra una parte de la deuda en la caja abierta', async () => {
     const { fake, user } = setup('/clientes/cus-1')
-    expect(await screen.findByText(/Compra \(venta n\.º 7\)/)).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Cobrar deuda' }))
+    expect(await screen.findByText(/Compra fiada \(venta n\.º 7\)/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Registrar pago' }))
     const dialog = await screen.findByRole('dialog', { name: 'Cobrar deuda de Juana Ficticia' })
     const amount = within(dialog).getByLabelText(/^Monto/)
     await user.clear(amount)
@@ -152,12 +152,10 @@ describe('clientes y cuentas corrientes (§23)', () => {
     expect(within(dialog).getByRole('alert')).toHaveTextContent('Elegí el cliente de la cuenta corriente.')
     expect(fake.rpc).not.toHaveBeenCalled()
 
-    // Límite superado: la empleada recibe el aviso de pedir la autorización.
-    fake.setRpcResult('register_account_sale', null, { code: 'P0001', message: 'CREDIT_LIMIT_EXCEEDED' })
+    // Límite de 5.000: debe 1.500 y compra 1.000 → no pasa, sin alerta.
     await user.selectOptions(within(dialog).getByLabelText('Cliente'), 'cus-1')
-    expect(within(dialog).getByText(/Debe \$\s1\.500,00/)).toBeInTheDocument()
-    await user.click(within(dialog).getByRole('button', { name: 'Confirmar venta' }))
-    expect(await within(dialog).findByText(/supera el límite de crédito.*Pedile que la autorice/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/Debe \$\s1\.500,00 · con esta compra va a deber \$\s2\.500,00/)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/pasa su límite/)).not.toBeInTheDocument()
 
     fake.setRpcResult('register_account_sale', { id: 'sale-1', sale_number: 20, total_amount: 1000, created_at: '2026-11-24T15:00:00Z' })
     await user.click(within(dialog).getByRole('button', { name: 'Confirmar venta' }))
@@ -311,5 +309,102 @@ describe('factura a un cliente guardado (§23.6)', () => {
     // Sin domicilio en la ficha: el aviso de §25 sigue y no bloquea.
     expect(within(dialog).getByRole('note')).toHaveTextContent(/Falta el domicilio/)
     expect(within(dialog).getByRole('button', { name: 'Confirmar y facturar' })).toBeEnabled()
+  })
+})
+
+describe('deuda: sumar, restar y límite como alerta (§23.8)', () => {
+  beforeEach(() => window.localStorage.clear())
+
+  it('la lista muestra lo que debe, sin límite ni disponible', async () => {
+    setup('/clientes')
+    const table = await screen.findByRole('table', { name: 'Clientes con cuenta corriente' })
+    expect(within(table).queryByText('Límite')).not.toBeInTheDocument()
+    expect(within(table).queryByText('Disponible')).not.toBeInTheDocument()
+    const juana = within(table).getByRole('link', { name: 'Juana Ficticia' }).closest('tr')!
+    expect(juana).toHaveTextContent(/\$\s1\.500,00/)
+    expect(juana).toHaveTextContent('Con deuda')
+    const empresa = within(table).getByRole('link', { name: 'Comercio Ficticio SA' }).closest('tr')!
+    expect(empresa).toHaveTextContent('Nada')
+    expect(empresa).toHaveTextContent('Al día')
+  })
+
+  it('una empleada suma una deuda anterior con motivo y ve cómo queda', async () => {
+    const { fake, user } = setup('/clientes/cus-1', 'staff')
+    await user.click(await screen.findByRole('button', { name: '+ Sumar a la deuda' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Sumar a la deuda de Juana Ficticia' })
+    await user.click(within(dialog).getByRole('button', { name: 'Sumar a la deuda' }))
+    expect(within(dialog).getByText('Escribí el monto, por ejemplo 2500.')).toBeInTheDocument()
+    expect(within(dialog).getByText('Escribí el motivo: queda registrado.')).toBeInTheDocument()
+    expect(fake.rpc).not.toHaveBeenCalled()
+
+    await user.type(within(dialog).getByLabelText(/^Monto/), '2500')
+    expect(within(dialog).getByRole('status')).toHaveTextContent(/Debe ahora: \$\s1\.500,00 → después: \$\s4\.000,00/)
+    await user.click(within(dialog).getByRole('button', { name: 'Deuda anterior (libreta)' }))
+    fake.setRpcResult('adjust_customer_balance', { id: 'adj-1' })
+    await user.click(within(dialog).getByRole('button', { name: 'Sumar a la deuda' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const [name, params] = fake.rpc.mock.calls.at(-1) as [string, Record<string, unknown>]
+    expect(name).toBe('adjust_customer_balance')
+    expect(params).toMatchObject({ p_customer_id: 'cus-1', p_direction: 'increase', p_amount: 2500, p_reason: 'Deuda anterior (libreta)' })
+  })
+
+  it('restar no deja pasar la deuda y ofrece registrar el pago si pagó', async () => {
+    const { fake, user } = setup('/clientes/cus-1', 'staff')
+    await user.click(await screen.findByRole('button', { name: '− Restar de la deuda' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Restar de la deuda de Juana Ficticia' })
+    expect(dialog).toHaveTextContent('sin que entre plata a la caja')
+    await user.type(within(dialog).getByLabelText(/^Monto/), '2000')
+    await user.type(within(dialog).getByLabelText(/^Motivo/), 'Descuento{Enter}')
+    expect(within(dialog).getByText(/No se puede restar más de lo que debe/)).toBeInTheDocument()
+    expect(fake.rpc).not.toHaveBeenCalled()
+
+    await user.clear(within(dialog).getByLabelText(/^Monto/))
+    await user.type(within(dialog).getByLabelText(/^Monto/), '500')
+    fake.setRpcResult('adjust_customer_balance', { id: 'adj-2' })
+    await user.type(within(dialog).getByLabelText(/^Motivo/), '{Enter}')
+    await waitFor(() => expect(fake.rpc).toHaveBeenCalledWith('adjust_customer_balance', expect.objectContaining({ p_direction: 'decrease', p_amount: 500, p_reason: 'Descuento' })))
+
+    await user.click(await screen.findByRole('button', { name: '− Restar de la deuda' }))
+    const again = await screen.findByRole('dialog', { name: 'Restar de la deuda de Juana Ficticia' })
+    await user.click(within(again).getByRole('button', { name: 'registrá el pago' }))
+    expect(await screen.findByRole('dialog', { name: 'Cobrar deuda de Juana Ficticia' })).toBeInTheDocument()
+  })
+
+  it('el estado de cuenta muestra los ajustes y el saldo después de cada movimiento', async () => {
+    const fake = createFakeSupabase(fakeSession(), { role: 'staff' })
+    fake.setTable('v_customer_balances', [{ ...JUANA, balance: 6000, credit_limit: 5000 }])
+    fake.setTable('v_customer_account_movements', [
+      { customer_id: 'cus-1', kind: 'adjustment_decrease', movement_id: 'a-2', created_at: '2026-12-09T12:00:00Z', amount: 500, sale_number: null,
+        payment_method_name: null, reference: 'Descuento acordado', over_limit: false, voided_at: null, void_reason: null },
+      { customer_id: 'cus-1', kind: 'charge', movement_id: 'ch-1', created_at: '2026-12-08T12:00:00Z', amount: 1500, sale_number: 7,
+        payment_method_name: null, reference: null, over_limit: true, voided_at: null, void_reason: null },
+      { customer_id: 'cus-1', kind: 'adjustment_increase', movement_id: 'a-1', created_at: '2026-12-01T12:00:00Z', amount: 5000, sale_number: null,
+        payment_method_name: null, reference: 'Deuda anterior (libreta)', over_limit: false, voided_at: null, void_reason: null },
+    ])
+    renderApp('/clientes/cus-1', fake.client)
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Debe más que su límite de \$\s5\.000,00.*solo un aviso/)
+    expect(screen.queryByRole('button', { name: /Autorizar/ })).not.toBeInTheDocument()
+    const table = await screen.findByRole('table', { name: 'Compras fiadas, pagos y ajustes de la deuda' })
+    const rows = within(table).getAllByRole('row')
+    expect(rows[1]).toHaveTextContent(/Se restó de la deuda · Descuento acordado.*− \$\s500,00.*\$\s6\.000,00/)
+    expect(rows[2]).toHaveTextContent(/Compra fiada \(venta n\.º 7\).*Con esta compra pasó su límite.*\+ \$\s1\.500,00.*\$\s6\.500,00/)
+    expect(rows[3]).toHaveTextContent(/Se sumó a la deuda · Deuda anterior \(libreta\).*\+ \$\s5\.000,00.*\$\s5\.000,00/)
+  })
+
+  it('en la caja, fiar por encima del límite solo avisa', async () => {
+    const { fake, user } = setup('/caja', 'staff')
+    fake.setTable('v_customer_balances', [{ ...JUANA, balance: 4500 }])
+    await user.click(await screen.findByRole('button', { name: 'Vender en Caja 1' }))
+    await user.type(await screen.findByLabelText('Código o producto'), '7790000000017{Enter}')
+    await screen.findByRole('table', { name: 'Productos del carrito' })
+    await user.type(screen.getByLabelText('Código o producto'), '{Enter}')
+    const dialog = await screen.findByRole('dialog', { name: 'Cobrar' })
+    await user.click(within(dialog).getByRole('button', { name: 'Todo con Cuenta corriente' }))
+    await user.selectOptions(within(dialog).getByLabelText('Cliente'), 'cus-1')
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/pasa su límite de \$\s5\.000,00. Se puede fiar igual/)
+    expect(within(dialog).queryByRole('checkbox')).not.toBeInTheDocument()
+    fake.setRpcResult('register_account_sale', { id: 'sale-9', sale_number: 30, total_amount: 1000, created_at: '2026-12-09T15:00:00Z' })
+    await user.click(within(dialog).getByRole('button', { name: 'Confirmar venta' }))
+    await screen.findByRole('dialog', { name: 'Venta n.º 30 registrada' })
   })
 })
