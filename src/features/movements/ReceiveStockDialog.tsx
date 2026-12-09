@@ -185,17 +185,19 @@ function ReceiveStockContent({ onClose, initialProduct }: { onClose: () => void;
                 onChange={(e) => set('quantity', e.target.value)}
               />
             </FormField>
-            <fieldset className={styles.modes}>
-              <legend>Cargar en</legend>
-              <label>
-                <input type="radio" name="receive-mode" checked={values.mode === 'units'} onChange={() => set('mode', 'units')} />
-                Unidades
-              </label>
-              <label>
-                <input type="radio" name="receive-mode" checked={values.mode === 'boxes'} onChange={() => set('mode', 'boxes')} />
-                Cajas
-              </label>
-            </fieldset>
+            {(!product || product.units_per_box > 1) && (
+              <fieldset className={styles.modes}>
+                <legend>Cargar en</legend>
+                <label>
+                  <input type="radio" name="receive-mode" checked={values.mode === 'units'} onChange={() => set('mode', 'units')} />
+                  Unidades
+                </label>
+                <label>
+                  <input type="radio" name="receive-mode" checked={values.mode === 'boxes'} onChange={() => set('mode', 'boxes')} />
+                  Cajas
+                </label>
+              </fieldset>
+            )}
             <FormField label="Fecha de ingreso" htmlFor="receive-received_on" required error={errors.received_on}>
               <input
                 id="receive-received_on"

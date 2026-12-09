@@ -90,6 +90,8 @@ export function ProductForm({ onCreated, onCancel, editing, onSaved, initialBarc
   })
 
   const values = useWatch({ control }) as ProductFormValues
+  /** Se compra suelto (§3): 1 unidad por caja; no se cargan ni se muestran cajas. */
+  const byUnit = String(values.units_per_box ?? '').trim() === '1'
   const warnings = productFormWarnings(values, today)
   const unit = values.sale_unit ?? 'unit'
   const hasInitialStock = (values.initial_quantity ?? '').trim() !== ''
@@ -320,11 +322,38 @@ export function ProductForm({ onCreated, onCancel, editing, onSaved, initialBarc
             <input className="input" inputMode="decimal" autoComplete="off" {...field('min_stock')} {...register('min_stock')} />
           </FormField>
           <FormField label="Unidades por caja" htmlFor="product-units_per_box" required error={err('units_per_box')}>
-            <input className="input" inputMode="numeric" autoComplete="off" {...field('units_per_box')} {...register('units_per_box')} />
+            <input
+              className="input"
+              inputMode="numeric"
+              autoComplete="off"
+              readOnly={byUnit}
+              {...field('units_per_box')}
+              {...register('units_per_box')}
+            />
           </FormField>
-          <FormField label="Cajas en depósito" htmlFor="product-boxes_quantity" error={err('boxes_quantity')}>
-            <input className="input" inputMode="numeric" autoComplete="off" {...field('boxes_quantity')} {...register('boxes_quantity')} />
-          </FormField>
+          <div className={styles.checkboxField}>
+            <input
+              type="checkbox"
+              id="product-by_unit"
+              checked={byUnit}
+              onChange={(e) => {
+                // Por unidades = 1 por caja y sin cajas en depósito: no se muestra el desglose en cajas.
+                const opts = { shouldDirty: true, shouldValidate: true }
+                if (e.target.checked) {
+                  setValue('units_per_box', '1', opts)
+                  setValue('boxes_quantity', '0', opts)
+                } else {
+                  setValue('units_per_box', '12', opts)
+                }
+              }}
+            />
+            <label htmlFor="product-by_unit">Por unidades (sin cajas)</label>
+          </div>
+          {!byUnit && (
+            <FormField label="Cajas en depósito" htmlFor="product-boxes_quantity" error={err('boxes_quantity')}>
+              <input className="input" inputMode="numeric" autoComplete="off" {...field('boxes_quantity')} {...register('boxes_quantity')} />
+            </FormField>
+          )}
           <div className={styles.checkboxField}>
             <input type="checkbox" id="product-is_active" {...register('is_active')} />
             <label htmlFor="product-is_active">Producto activo</label>

@@ -246,17 +246,19 @@ export function InventoryCountPage() {
                   }}
                 />
               </FormField>
-              <fieldset className={styles.modes}>
-                <legend>Cargar en</legend>
-                <label>
-                  <input type="radio" name="inv-mode" checked={values.mode === 'units'} onChange={() => set('mode', 'units')} />
-                  Unidades
-                </label>
-                <label>
-                  <input type="radio" name="inv-mode" checked={values.mode === 'boxes'} onChange={() => set('mode', 'boxes')} />
-                  Cajas
-                </label>
-              </fieldset>
+              {product.units_per_box > 1 && (
+                <fieldset className={styles.modes}>
+                  <legend>Cargar en</legend>
+                  <label>
+                    <input type="radio" name="inv-mode" checked={values.mode === 'units'} onChange={() => set('mode', 'units')} />
+                    Unidades
+                  </label>
+                  <label>
+                    <input type="radio" name="inv-mode" checked={values.mode === 'boxes'} onChange={() => set('mode', 'boxes')} />
+                    Cajas
+                  </label>
+                </fieldset>
+              )}
               <FormField
                 label="Vencimiento"
                 htmlFor="inv-expires_on"
