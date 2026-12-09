@@ -133,6 +133,17 @@ export async function voidCustomerPayment(client: SupabaseClient, paymentId: str
   if (error) throw error
 }
 
+/** Venta común a un cliente guardado (§23.7): queda en su historial de compras, sin deuda. */
+export async function registerCustomerSale(
+  client: SupabaseClient,
+  params: RegisterSaleParams & { p_customer_id: string },
+): Promise<RegisteredSale> {
+  const { data, error } = await client.rpc('register_customer_sale', params).single()
+  if (error) throw error
+  const row = data as RegisteredSale
+  return { ...row, total_amount: Number(row.total_amount) }
+}
+
 /** Venta fiada (§23.3): la base registra la venta y el cargo al cliente en una sola transacción. */
 export async function registerAccountSale(
   client: SupabaseClient,
@@ -142,4 +153,39 @@ export async function registerAccountSale(
   if (error) throw error
   const row = data as RegisteredSale
   return { ...row, total_amount: Number(row.total_amount) }
+}
+
+export interface PurchaseItem {
+  product_name: string
+  quantity: number
+  sale_unit: string | null
+  line_total: number
+}
+
+export interface CustomerPurchase {
+  sale_id: string
+  sale_number: number
+  created_at: string
+  total_amount: number
+  status: 'completed' | 'voided'
+  on_account: boolean
+  items: PurchaseItem[]
+}
+
+/** Lo que compró un cliente guardado (§23.7), lo más nuevo primero. */
+export const PURCHASES_PAGE = 50
+
+export async function fetchCustomerPurchases(client: SupabaseClient, customerId: string, limit = PURCHASES_PAGE): Promise<CustomerPurchase[]> {
+  const { data, error } = await client
+    .from('v_customer_purchases')
+    .select('sale_id, sale_number, created_at, total_amount, status, on_account, items')
+    .eq('customer_id', customerId)
+    .order('created_at', { ascending: false })
+    .limit(limit)
+  if (error) throw error
+  return ((data ?? []) as unknown as CustomerPurchase[]).map((p) => ({
+    ...p,
+    total_amount: Number(p.total_amount),
+    items: (p.items ?? []).map((i) => ({ ...i, quantity: Number(i.quantity), line_total: Number(i.line_total) })),
+  }))
 }

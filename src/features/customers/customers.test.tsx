@@ -174,6 +174,80 @@ describe('clientes y cuentas corrientes (§23)', () => {
   })
 })
 
+describe('historial de compras del cliente (§23.7)', () => {
+  beforeEach(() => window.localStorage.clear())
+
+  it('un cliente sin compras muestra el estado vacío', async () => {
+    setup('/clientes/cus-1')
+    expect(await screen.findByText('Sin compras')).toBeInTheDocument()
+  })
+
+  it('lista las compras con productos, cantidades y anuladas', async () => {
+    const fake = createFakeSupabase(fakeSession(), { role: 'manager' })
+    fake.setTable('v_customer_balances', [{ ...JUANA }])
+    fake.setTable('v_customer_account_movements', [])
+    fake.setTable('v_customer_purchases', [
+      {
+        customer_id: 'cus-1', sale_id: 'sale-9', sale_number: 9, created_at: '2026-12-08T14:30:00Z', total_amount: 6460,
+        status: 'completed', voided_at: null, on_account: false,
+        items: [
+          { product_name: 'Queso Tybo', quantity: 0.22, sale_unit: 'kg', line_total: 3960 },
+          { product_name: 'Yerba', quantity: 2, sale_unit: 'unit', line_total: 2500 },
+        ],
+      },
+      {
+        customer_id: 'cus-1', sale_id: 'sale-7', sale_number: 7, created_at: '2026-11-20T15:00:00Z', total_amount: 1500,
+        status: 'voided', voided_at: '2026-11-20T16:00:00Z', on_account: true,
+        items: [{ product_name: 'Pan casero', quantity: 1, sale_unit: null, line_total: 1500 }],
+      },
+    ])
+    renderApp('/clientes/cus-1', fake.client)
+    const table = await screen.findByRole('table', { name: 'Compras del cliente' })
+    const rows = within(table).getAllByRole('row')
+    expect(rows[1]).toHaveTextContent('Venta n.º 9')
+    expect(rows[1]).toHaveTextContent(/0,22 kg Queso Tybo/)
+    expect(rows[1]).toHaveTextContent(/2 u\. Yerba/)
+    expect(rows[1]).toHaveTextContent(/\$\s6\.460,00/)
+    expect(rows[2]).toHaveTextContent('a cuenta corriente')
+    expect(rows[2]).toHaveTextContent('Pan casero')
+    expect(within(rows[2]!).getByText('Venta anulada')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Ver compras anteriores' })).not.toBeInTheDocument()
+  })
+
+  it('en la caja, un cobro en efectivo con cliente elegido usa register_customer_sale', async () => {
+    const { fake, user } = setup('/caja', 'staff')
+    await user.click(await screen.findByRole('button', { name: 'Vender en Caja 1' }))
+    await user.type(await screen.findByLabelText('Código o producto'), '7790000000017{Enter}')
+    await screen.findByRole('table', { name: 'Productos del carrito' })
+    await user.type(screen.getByLabelText('Código o producto'), '{Enter}')
+    const dialog = await screen.findByRole('dialog', { name: 'Cobrar' })
+    await user.selectOptions(await within(dialog).findByLabelText('Cliente (opcional)'), 'cus-1')
+    expect(dialog).toHaveTextContent('La compra queda en el historial del cliente.')
+    expect(dialog).not.toHaveTextContent(/Debe \$/)
+    fake.setRpcResult('register_customer_sale', { id: 'sale-2', sale_number: 21, total_amount: 1000, created_at: '2026-12-09T15:00:00Z' })
+    await user.click(within(dialog).getByRole('button', { name: 'Confirmar venta' }))
+    await screen.findByRole('dialog', { name: 'Venta n.º 21 registrada' })
+    const [name, params] = fake.rpc.mock.calls.at(-1) as [string, Record<string, unknown>]
+    expect(name).toBe('register_customer_sale')
+    expect(params).toMatchObject({ p_cash_session_id: 'ses-1', p_customer_id: 'cus-1' })
+    expect(params).not.toHaveProperty('p_allow_over_limit')
+  })
+
+  it('sin elegir cliente, la venta sigue siendo común', async () => {
+    const { fake, user } = setup('/caja', 'staff')
+    await user.click(await screen.findByRole('button', { name: 'Vender en Caja 1' }))
+    await user.type(await screen.findByLabelText('Código o producto'), '7790000000017{Enter}')
+    await screen.findByRole('table', { name: 'Productos del carrito' })
+    await user.type(screen.getByLabelText('Código o producto'), '{Enter}')
+    const dialog = await screen.findByRole('dialog', { name: 'Cobrar' })
+    await within(dialog).findByLabelText('Cliente (opcional)')
+    fake.setRpcResult('register_sale', { id: 'sale-3', sale_number: 22, total_amount: 1000, created_at: '2026-12-09T15:00:00Z' })
+    await user.click(within(dialog).getByRole('button', { name: 'Confirmar venta' }))
+    await screen.findByRole('dialog', { name: 'Venta n.º 22 registrada' })
+    expect(fake.rpc.mock.calls.at(-1)?.[0]).toBe('register_sale')
+  })
+})
+
 describe('factura a un cliente guardado (§23.6)', () => {
   // La caja recuerda la sesión elegida: cada prueba empieza desde la lista de cajas.
   beforeEach(() => window.localStorage.clear())

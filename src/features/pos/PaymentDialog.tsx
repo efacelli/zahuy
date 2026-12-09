@@ -19,7 +19,7 @@ import {
 } from '../billing/billing-api'
 import { ReceiverFields } from '../billing/ReceiverFields'
 import { newIdempotencyKey } from '../../lib/idempotency'
-import { CUSTOMERS_KEY, fetchCustomers, registerAccountSale } from '../customers/customers-api'
+import { CUSTOMERS_KEY, fetchCustomers, registerAccountSale, registerCustomerSale } from '../customers/customers-api'
 import { lineName, toSaleItems, type PricedCart } from './cart'
 import { planPayments, type PaymentDraft } from './payment'
 import { fetchPaymentMethods, fetchRoundingMultiple, registerSale, type OpenSession, type PaymentMethod } from './pos-api'
@@ -98,7 +98,6 @@ export function PaymentDialog({
   const customers = useQuery({
     queryKey: CUSTOMERS_KEY,
     queryFn: () => fetchCustomers(client),
-    enabled: isAccount,
   })
   const activeCustomers = (customers.data ?? []).filter((c) => c.is_active)
   const customer = activeCustomers.find((c) => c.customer_id === customerId) ?? null
@@ -139,9 +138,10 @@ export function PaymentDialog({
         p_payments: plan.payments,
         p_notes: null,
       }
-      return isAccount && customer
-        ? registerAccountSale(client, { ...params, p_customer_id: customer.customer_id, p_allow_over_limit: allowOverLimit })
-        : registerSale(client, params)
+      if (isAccount && customer)
+        return registerAccountSale(client, { ...params, p_customer_id: customer.customer_id, p_allow_over_limit: allowOverLimit })
+      // Cliente guardado sin fiado: la venta queda en su historial de compras (§23.7).
+      return customer ? registerCustomerSale(client, { ...params, p_customer_id: customer.customer_id }) : registerSale(client, params)
     },
     onSuccess: async (row, withTicket) => {
       await Promise.all([
@@ -347,9 +347,9 @@ export function PaymentDialog({
         </p>
       )}
 
-      {isAccount && (
+      {(isAccount || activeCustomers.length > 0) && (
         <div className={styles.payRow}>
-          <label htmlFor="pay-customer">Cliente</label>
+          <label htmlFor="pay-customer">{isAccount ? 'Cliente' : 'Cliente (opcional)'}</label>
           <select
             id="pay-customer"
             className="select"
@@ -361,16 +361,17 @@ export function PaymentDialog({
               setAllowOverLimit(false)
             }}
           >
-            <option value="">{customers.isPending ? 'Cargando clientes…' : 'Elegí el cliente'}</option>
+            <option value="">{customers.isPending ? 'Cargando clientes…' : isAccount ? 'Elegí el cliente' : 'Sin cliente'}</option>
             {activeCustomers.map((c) => (
               <option key={c.customer_id} value={c.customer_id}>
                 {c.name}
                 {c.document_number ? ` (${c.document_number})` : ''}
-                {c.is_blocked ? ' — BLOQUEADO' : ` — disponible ${formatMoney(c.available_credit)}`}
+                {isAccount && (c.is_blocked ? ' — BLOQUEADO' : ` — disponible ${formatMoney(c.available_credit)}`)}
               </option>
             ))}
           </select>
-          {customer && (
+          {customer && !isAccount && <span className={styles.chargedHint}>La compra queda en el historial del cliente.</span>}
+          {customer && isAccount && (
             <span className={styles.chargedHint}>
               Debe {formatMoney(customer.balance)} · límite {formatMoney(customer.credit_limit)}
               {customer.over_limit_authorized_until && ' · exceso autorizado por el encargado'}
