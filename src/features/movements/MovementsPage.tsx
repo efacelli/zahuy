@@ -13,6 +13,7 @@ import { toAppError } from '../../lib/errors'
 import { DEFAULT_PAGE_SIZE } from '../../lib/pagination'
 import { useSupabase } from '../../lib/supabase-context'
 import { usePermissions } from '../auth/useProfile'
+import { ProductsTabs } from '../products/ProductsTabs'
 import { fetchMovementHistory, type MovementHistoryRow } from './movements-api'
 import { ProductMovementDialog } from './ProductMovementDialog'
 import { ReceiveStockDialog } from './ReceiveStockDialog'
@@ -138,8 +139,8 @@ export function MovementsPage() {
   return (
     <>
       <PageHeader
-        title="Movimientos de stock"
-        description="Ingresos de mercadería, salidas, ajustes, mermas, daños, devoluciones y consumo interno."
+        title="Productos"
+        description="Movimientos de stock: ingresos de mercadería, salidas, ajustes, mermas, daños, devoluciones y consumo interno."
         actions={
           <>
             {permissions.receiveStock && (
@@ -155,6 +156,7 @@ export function MovementsPage() {
           </>
         }
       />
+      <ProductsTabs />
 
       <div className={styles.toolbar}>
         <select

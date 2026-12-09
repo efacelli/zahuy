@@ -51,7 +51,7 @@ export function DashboardPage() {
           <h2 id="recent-title" className={styles.sectionTitle}>
             Últimos movimientos
           </h2>
-          <Link to="/movimientos">Ver todos →</Link>
+          <Link to="/productos/movimientos">Ver todos →</Link>
         </div>
         {recent.isPending ? (
           <LoadingState />
@@ -119,7 +119,7 @@ function SummaryTiles({ s }: { s: NonNullable<Awaited<ReturnType<typeof fetchInv
         label="Mermas del mes"
         value={formatMoney(s.shrinkage_value_month)}
         detail={`${formatNumber(s.shrinkage_quantity_month)} u. entre mermas, daños y consumo interno de este mes, sin las anuladas. Valor a costo, sin IVA.`}
-        to="/movimientos?tipo=shrinkage"
+        to="/productos/movimientos?tipo=shrinkage"
         linkLabel="Ver mermas"
       />
       <StatTile

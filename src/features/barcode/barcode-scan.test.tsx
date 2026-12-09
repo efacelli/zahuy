@@ -63,7 +63,7 @@ describe('lector de códigos de barras', () => {
   })
 
   it('en el ingreso de mercadería, escanear elige el producto y pasa a la cantidad', async () => {
-    setup('staff', '/movimientos')
+    setup('staff', '/productos/movimientos')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: '+ Ingreso de mercadería' }))
     const dialog = screen.getByRole('dialog')
@@ -73,7 +73,7 @@ describe('lector de códigos de barras', () => {
   })
 
   it('en el buscador, un código desconocido lo dice', async () => {
-    setup('staff', '/movimientos')
+    setup('staff', '/productos/movimientos')
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: '+ Ingreso de mercadería' }))
     const dialog = screen.getByRole('dialog')
