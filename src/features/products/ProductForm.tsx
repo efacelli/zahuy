@@ -1,5 +1,5 @@
 import { zodResolver } from '@hookform/resolvers/zod'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { Badge } from '../../components/ui/Badge'
@@ -35,6 +35,7 @@ import {
 } from './api'
 import { usePermissions } from '../auth/useProfile'
 import { CatalogCombobox } from './CatalogCombobox'
+import { adjustStockTo, fetchStockInfo } from './stock-adjust'
 import {
   emptyProductForm,
   productFormSchema,
@@ -64,7 +65,8 @@ interface ProductFormProps {
 
 /**
  * Alta de producto con stock inicial opcional (contrato §8.4, `create_product`)
- * o edición de sus datos (UPDATE directo con RLS, §5.5). La edición nunca toca stock.
+ * o edición de sus datos (UPDATE directo con RLS, §5.5). En la edición de un producto «Por unidades» se cargan
+ * las unidades que hay: si cambian, se registra un ajuste auditable (§8.7), nunca se pisa el stock.
  */
 export function ProductForm({ onCreated, onCancel, editing, onSaved, initialBarcode }: ProductFormProps) {
   const client = useSupabase()
@@ -76,6 +78,12 @@ export function ProductForm({ onCreated, onCancel, editing, onSaved, initialBarc
   const [idempotencyKey] = useState(newIdempotencyKey)
   const [pending, setPending] = useState<ProductFormOutput | null>(null)
   const [serverError, setServerError] = useState<string | null>(null)
+  // Unidades que hay (edición «Por unidades»): texto del campo, error y la clave del ajuste.
+  const [stockText, setStockText] = useState<string | null>(null)
+  const [stockError, setStockError] = useState<string | null>(null)
+  const [stockExpiresOn, setStockExpiresOn] = useState('')
+  const [stockKey] = useState(newIdempotencyKey)
+  const [pendingStock, setPendingStock] = useState<{ output: ProductFormOutput; target: number } | null>(null)
 
   const {
     register,
@@ -94,6 +102,24 @@ export function ProductForm({ onCreated, onCancel, editing, onSaved, initialBarc
   const byUnit = String(values.units_per_box ?? '').trim() === '1'
   const warnings = productFormWarnings(values, today)
   const unit = values.sale_unit ?? 'unit'
+  const stockInfo = useQuery({
+    queryKey: ['products', 'stock-info', editing?.id],
+    queryFn: () => fetchStockInfo(client, editing!.id),
+    enabled: Boolean(editing),
+  })
+  const editsStock = Boolean(editing) && byUnit && stockInfo.data !== undefined
+  const currentStock = stockInfo.data?.stock ?? 0
+  const stockValue = stockText ?? (stockInfo.data ? toDecimalInput(currentStock, 3) : '')
+  const stockLabel = unit === 'unit' ? 'Unidades' : `Cantidad (${SALE_UNIT_LABEL[unit].toLowerCase()})`
+  /** Unidades que quedan cargadas, o null si el texto no es válido (el error queda en stockError). */
+  const parseStock = (): number | null => {
+    const n = parseDecimalInput(stockValue)
+    if (n === null || n < 0) return null
+    if (unit === 'unit' && !Number.isInteger(n)) return null
+    return n
+  }
+  const stockTarget = editsStock ? parseStock() : null
+  const needsExpiry = editsStock && stockTarget !== null && stockTarget > currentStock && !stockInfo.data!.hasBatches
   const hasInitialStock = (values.initial_quantity ?? '').trim() !== ''
   const salePrice = parseDecimalInput(values.sale_price ?? '')
   const finalPricePreview = salePrice === null ? null : priceWithVatPreview(salePrice, Number(values.vat_rate))
@@ -108,18 +134,33 @@ export function ProductForm({ onCreated, onCancel, editing, onSaved, initialBarc
     setValue('sale_price', toDecimalInput(n, 4), { shouldValidate: true, shouldDirty: true })
 
   const mutation = useMutation({
-    mutationFn: (output: ProductFormOutput) =>
-      editing
-        ? updateProduct(client, editing.id, toUpdateProductPayload(output, editing.values.scale_plu !== ''))
-        : createProduct(client, toCreateProductParams(output, idempotencyKey)),
+    mutationFn: async ({ output, target }: { output: ProductFormOutput; target?: number }) => {
+      if (!editing) return createProduct(client, toCreateProductParams(output, idempotencyKey))
+      const product = await updateProduct(client, editing.id, toUpdateProductPayload(output, editing.values.scale_plu !== ''))
+      if (target !== undefined && stockInfo.data) {
+        await adjustStockTo(client, {
+          productId: editing.id,
+          current: stockInfo.data.stock,
+          target,
+          hasBatches: stockInfo.data.hasBatches,
+          expiresOn: stockExpiresOn || null,
+          idempotencyKey: stockKey,
+        })
+      }
+      return product
+    },
     onSuccess: async (product) => {
       setPending(null)
+      setPendingStock(null)
       await queryClient.invalidateQueries({ queryKey: ['products'] })
+      await queryClient.invalidateQueries({ queryKey: ['movements'] })
       if (editing) onSaved?.(product)
       else onCreated?.(product)
     },
     onError: (error) => {
       setPending(null)
+      setPendingStock(null)
+      void stockInfo.refetch()
       setServerError(productErrorMessage(error, Boolean(editing)))
     },
   })
@@ -127,8 +168,19 @@ export function ProductForm({ onCreated, onCancel, editing, onSaved, initialBarc
   const onValid = (output: ProductFormOutput) => {
     setServerError(null)
     // Si afecta stock, se confirma antes (CLAUDE.md, UI).
-    if (output.initial_stock) setPending(output)
-    else mutation.mutate(output)
+    if (output.initial_stock) return setPending(output)
+    if (editsStock) {
+      if (stockTarget === null) {
+        setStockError(unit === 'unit' ? 'Poné una cantidad entera, 0 o más.' : 'Poné una cantidad, 0 o más.')
+        return document.getElementById('product-stock')?.focus()
+      }
+      if (needsExpiry && !stockExpiresOn) {
+        setStockError('Poné el vencimiento: el producto todavía no tiene stock cargado.')
+        return document.getElementById('product-stock_expires_on')?.focus()
+      }
+      if (stockTarget !== currentStock) return setPendingStock({ output, target: stockTarget })
+    }
+    mutation.mutate({ output })
   }
 
   const err = (name: keyof ProductFormValues) => errors[name]?.message
@@ -321,16 +373,43 @@ export function ProductForm({ onCreated, onCancel, editing, onSaved, initialBarc
           <FormField label="Stock mínimo" htmlFor="product-min_stock" error={err('min_stock')}>
             <input className="input" inputMode="decimal" autoComplete="off" {...field('min_stock')} {...register('min_stock')} />
           </FormField>
-          <FormField label="Unidades por caja" htmlFor="product-units_per_box" required error={err('units_per_box')}>
-            <input
-              className="input"
-              inputMode="numeric"
-              autoComplete="off"
-              readOnly={byUnit}
-              {...field('units_per_box')}
-              {...register('units_per_box')}
-            />
-          </FormField>
+          {editsStock ? (
+            <FormField label={stockLabel} htmlFor="product-stock" required error={stockError ?? undefined} hint="Las que hay ahora. Si cambian, se registra un ajuste.">
+              <input
+                className="input"
+                id="product-stock"
+                inputMode={unit === 'unit' ? 'numeric' : 'decimal'}
+                autoComplete="off"
+                aria-invalid={stockError ? true : undefined}
+                aria-describedby={describedBy('product-stock', { hint: 'x', error: stockError ?? undefined })}
+                value={stockValue}
+                onChange={(e) => {
+                  setStockText(e.target.value)
+                  setStockError(null)
+                }}
+              />
+            </FormField>
+          ) : (
+            !byUnit && (
+              <FormField label="Unidades por caja" htmlFor="product-units_per_box" required error={err('units_per_box')}>
+                <input className="input" inputMode="numeric" autoComplete="off" {...field('units_per_box')} {...register('units_per_box')} />
+              </FormField>
+            )
+          )}
+          {needsExpiry && (
+            <FormField label="Vencimiento" htmlFor="product-stock_expires_on" required>
+              <input
+                type="date"
+                className="input"
+                id="product-stock_expires_on"
+                value={stockExpiresOn}
+                onChange={(e) => {
+                  setStockExpiresOn(e.target.value)
+                  setStockError(null)
+                }}
+              />
+            </FormField>
+          )}
           <div className={styles.checkboxField}>
             <input
               type="checkbox"
@@ -407,11 +486,34 @@ export function ProductForm({ onCreated, onCancel, editing, onSaved, initialBarc
       </div>
 
       <ConfirmDialog
+        open={pendingStock !== null}
+        title="Confirmar cambio de stock"
+        confirmLabel="Guardar y ajustar stock"
+        busy={mutation.isPending}
+        onConfirm={() => pendingStock && mutation.mutate(pendingStock)}
+        onCancel={() => setPendingStock(null)}
+      >
+        {pendingStock && (
+          <>
+            <p>
+              {stockLabel}: <strong>{formatQuantity(currentStock, unit)}</strong> →{' '}
+              <strong>{formatQuantity(pendingStock.target, unit)}</strong>
+            </p>
+            <p>
+              Se registra un ajuste de {pendingStock.target > currentStock ? '+' : '−'}
+              {formatQuantity(Math.abs(pendingStock.target - currentStock), unit)} con el motivo «Conteo desde Editar
+              producto», y queda en Movimientos de stock.
+            </p>
+          </>
+        )}
+      </ConfirmDialog>
+
+      <ConfirmDialog
         open={pending !== null}
         title="Confirmar alta con stock"
         confirmLabel="Crear producto e ingresar stock"
         busy={mutation.isPending}
-        onConfirm={() => pending && mutation.mutate(pending)}
+        onConfirm={() => pending && mutation.mutate({ output: pending })}
         onCancel={() => setPending(null)}
       >
         {pending?.initial_stock && (

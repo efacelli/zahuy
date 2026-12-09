@@ -232,13 +232,16 @@ describe('edición del producto', () => {
 
   it('«Por unidades» guarda 1 por caja y sin cajas; destildarlo vuelve a 12', async () => {
     const { user, fake } = setup('manager', `/productos/${ID}/editar`)
+    fake.setTable('v_product_stock', [{ product_id: ID, stock_quantity: 30 }])
+    fake.setTable('product_batches', [{ id: 'b1', product_id: ID }])
     const byUnit = await screen.findByLabelText('Por unidades (sin cajas)')
     expect(byUnit).not.toBeChecked()
     expect(screen.getByLabelText(/^Cajas en depósito/)).toHaveValue('5')
 
+    // Tildado: solo «Unidades» con las que hay; ni unidades por caja ni cajas.
     await user.click(byUnit)
-    expect(screen.getByLabelText(/^Unidades por caja/)).toHaveValue('1')
-    expect(screen.getByLabelText(/^Unidades por caja/)).toHaveAttribute('readonly')
+    expect(await screen.findByLabelText(/^Unidades */)).toHaveValue('30')
+    expect(screen.queryByLabelText(/^Unidades por caja/)).not.toBeInTheDocument()
     expect(screen.queryByLabelText(/^Cajas en depósito/)).not.toBeInTheDocument()
 
     await user.click(byUnit)
@@ -247,6 +250,62 @@ describe('edición del producto', () => {
     await user.click(screen.getByRole('button', { name: 'Guardar cambios' }))
     await waitFor(() => expect(fake.writes).toHaveLength(1))
     expect(fake.writes[0]!.payload).toMatchObject({ units_per_box: 1, boxes_quantity: 0 })
+    // Sin cambiar las unidades no se mueve stock.
+    expect(fake.rpc.mock.calls.some((c) => c[0] === 'register_product_movement')).toBe(false)
+  })
+
+  it('«Por unidades»: cambiar las unidades registra un ajuste confirmado', async () => {
+    const { user, fake } = setup('manager', `/productos/${ID}/editar`)
+    fake.setTable('v_product_stock', [{ product_id: ID, stock_quantity: 30 }])
+    fake.setTable('product_batches', [{ id: 'b1', product_id: ID }])
+    fake.setRpcResult('register_product_movement', [])
+    await user.click(await screen.findByLabelText('Por unidades (sin cajas)'))
+    const units = await screen.findByLabelText(/^Unidades */)
+
+    await user.clear(units)
+    await user.type(units, '2,5')
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+    expect(await screen.findByText('Poné una cantidad entera, 0 o más.')).toBeInTheDocument()
+    expect(fake.writes).toHaveLength(0)
+
+    await user.clear(units)
+    await user.type(units, '25')
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Confirmar cambio de stock' })
+    expect(dialog).toHaveTextContent('Unidades: 30 u. → 25 u.')
+    await user.click(within(dialog).getByRole('button', { name: 'Guardar y ajustar stock' }))
+    await waitFor(() => expect(fake.rpc.mock.calls.some((c) => c[0] === 'register_product_movement')).toBe(true))
+    const call = fake.rpc.mock.calls.find((c) => c[0] === 'register_product_movement')!
+    expect(call[1]).toMatchObject({
+      p_product_id: ID,
+      p_movement_type: 'adjustment_out',
+      p_quantity: 5,
+      p_reason: 'Conteo desde Editar producto',
+    })
+    expect(fake.writes[0]!.payload).toMatchObject({ units_per_box: 1 })
+  })
+
+  it('«Por unidades» sin lotes: sumar unidades pide vencimiento y crea el lote', async () => {
+    const { user, fake } = setup('manager', `/productos/${ID}/editar`)
+    fake.setTable('v_product_stock', [{ product_id: ID, stock_quantity: 0 }])
+    fake.setTable('product_batches', [])
+    fake.setRpcResult('receive_stock', { id: 'm9', batch_id: 'b9', product_id: ID, movement_type: 'entry', quantity: 8, batch_quantity_after: 8 })
+    await user.click(await screen.findByLabelText('Por unidades (sin cajas)'))
+    const units = await screen.findByLabelText(/^Unidades */)
+    await user.clear(units)
+    await user.type(units, '8')
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+    expect(await screen.findByText('Poné el vencimiento: el producto todavía no tiene stock cargado.')).toBeInTheDocument()
+
+    await user.type(screen.getByLabelText(/^Vencimiento/), addDays(TODAY, 60))
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+    await user.click(await screen.findByRole('button', { name: 'Guardar y ajustar stock' }))
+    await waitFor(() => expect(fake.rpc.mock.calls.some((c) => c[0] === 'receive_stock')).toBe(true))
+    expect(fake.rpc.mock.calls.find((c) => c[0] === 'receive_stock')![1]).toMatchObject({
+      p_product_id: ID,
+      p_quantity: 8,
+      p_expires_on: addDays(TODAY, 60),
+    })
   })
 
   it('un producto con 1 por caja abre con la casilla tildada', async () => {

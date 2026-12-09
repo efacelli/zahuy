@@ -31,7 +31,7 @@ export function EditProductPage() {
   const p = query.data
   return (
     <>
-      <PageHeader title={`Editar: ${p.name}`} description="El stock no se edita acá: se mueve desde Movimientos." />
+      <PageHeader title={`Editar: ${p.name}`} description="El stock se mueve desde Movimientos de stock. Si el producto es «Por unidades», acá podés cargar las unidades que hay." />
       <ProductForm
         editing={{ id: p.id, sku: p.sku, values: productToFormValues(p) }}
         onSaved={(saved) => {
