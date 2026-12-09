@@ -110,7 +110,14 @@ export function ProductsPage() {
         </span>
       ),
     },
-    { key: 'boxes_quantity', header: 'Cajas', sortable: true, align: 'end', render: (r) => formatNumber(r.boxes_quantity) },
+    {
+      key: 'boxes_quantity',
+      header: 'Cajas',
+      sortable: true,
+      align: 'end',
+      render: (r) =>
+        r.units_per_box === 1 && r.boxes_quantity === 0 ? <span className={styles.muted}>Por unidad</span> : formatNumber(r.boxes_quantity),
+    },
     {
       key: 'next_expires_on',
       header: 'Próximo vencimiento',

@@ -107,7 +107,7 @@ export function ProductDetailPage() {
                 Ingresar mercadería
               </Button>
             )}
-            {permissions.updateBoxCount && <Button onClick={() => setEditingBoxes(true)}>Actualizar cajas</Button>}
+            {permissions.updateBoxCount && p.units_per_box > 1 && <Button onClick={() => setEditingBoxes(true)}>Actualizar cajas</Button>}
             {permissions.manageInventory && (
               <Link to={`/productos/${p.id}/editar`} className={pageStyles.linkButton}>
                 Editar producto

@@ -230,6 +230,40 @@ describe('edición del producto', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/productos/${ID}`))
   })
 
+  it('«Por unidades» guarda 1 por caja y sin cajas; destildarlo vuelve a 12', async () => {
+    const { user, fake } = setup('manager', `/productos/${ID}/editar`)
+    const byUnit = await screen.findByLabelText('Por unidades (sin cajas)')
+    expect(byUnit).not.toBeChecked()
+    expect(screen.getByLabelText(/^Cajas en depósito/)).toHaveValue('5')
+
+    await user.click(byUnit)
+    expect(screen.getByLabelText(/^Unidades por caja/)).toHaveValue('1')
+    expect(screen.getByLabelText(/^Unidades por caja/)).toHaveAttribute('readonly')
+    expect(screen.queryByLabelText(/^Cajas en depósito/)).not.toBeInTheDocument()
+
+    await user.click(byUnit)
+    expect(screen.getByLabelText(/^Unidades por caja/)).toHaveValue('12')
+    await user.click(byUnit)
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+    await waitFor(() => expect(fake.writes).toHaveLength(1))
+    expect(fake.writes[0]!.payload).toMatchObject({ units_per_box: 1, boxes_quantity: 0 })
+  })
+
+  it('un producto con 1 por caja abre con la casilla tildada', async () => {
+    const { fake } = setup('manager', `/productos/${ID}/editar`)
+    // La consulta corre después del render: el producto que llega ya es «por unidades».
+    fake.setTable('products', [{ ...EDITABLE, units_per_box: 1, boxes_quantity: 0 }])
+    expect(await screen.findByLabelText('Por unidades (sin cajas)')).toBeChecked()
+    expect(screen.queryByLabelText(/^Cajas en depósito/)).not.toBeInTheDocument()
+  })
+
+  it('la ficha de un producto por unidades no ofrece «Actualizar cajas»', async () => {
+    const { fake } = setup('manager')
+    fake.setTable('v_product_list', [{ ...SUMMARY, units_per_box: 1, boxes_quantity: 0 }])
+    await screen.findByRole('heading', { level: 1 })
+    expect(screen.queryByRole('button', { name: 'Actualizar cajas' })).not.toBeInTheDocument()
+  })
+
   it('explica que la unidad de venta no se cambia si hay movimientos', async () => {
     const { user, fake } = setup('manager', `/productos/${ID}/editar`)
     fake.failNextWrite('products', {

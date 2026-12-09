@@ -363,7 +363,7 @@ futura.
 | `vat_rate` | `numeric(4,2)` | no | `21.00` | `CHECK (vat_rate in (10.50, 21.00))` ([P-02](#13-preguntas-abiertas)) |
 | `sale_price_with_vat` | `numeric(12,2)` | no | generada | Precio final de góndola (v0.4.0): `GENERATED ALWAYS AS (round(sale_price * (1 + vat_rate / 100), 2)) STORED`. No se escribe |
 | `boxes_quantity` | `integer` | no | `0` | `CHECK (>= 0)`. Conteo manual de **cajas cerradas en depósito**; lo actualiza cualquier usuario activo |
-| `units_per_box` | `integer` | no | `12` | `CHECK (units_per_box > 0)`. Unidades por caja (v0.4.0); solo encargado o dueño |
+| `units_per_box` | `integer` | no | `12` | `CHECK (units_per_box > 0)`. Unidades por caja (v0.4.0); solo encargado o dueño. **`1` = se compra por unidades** (casilla «Por unidades (sin cajas)» del formulario, 2026-12-09): la UI no ofrece cargar ni contar cajas y guarda `boxes_quantity = 0`. Sin cambio de esquema |
 | `min_stock` | `numeric(12,3)` | no | `0` | `CHECK (>= 0)` |
 | `is_active` | `boolean` | no | `true` | — |
 | `image_path` | `text` | sí | — | Ruta en el bucket privado `product-images`, **no** una URL pública |
