@@ -2,7 +2,7 @@
 
 | Campo | Valor |
 |---|---|
-| Versión | 0.18.0 (§23.6 condición frente al IVA del cliente y factura con sus datos; §25 datos del comprador en el comprobante fiscal, implementada con un desvío en §25.9; §15.6 reintento de `void_sale` en ventas sin movimientos; §24 venta de productos sin stock cargado, propuesta; §22.6 contingencia con CAEA: base de datos y funciones implementadas sin desplegar, pantallas pendientes; §23 clientes y cuentas corrientes, implementada, con dos correcciones; §22 facturación electrónica ARCA; §21 PLU de balanza en productos, aprobada para implementar; §20 importe manual para productos de balanza y líneas libres, aprobada para implementar; convención de ruta de imágenes de productos, §5.5; propuesta: §18 datos del comercio para el ticket y §19 historial de precios y aumentos masivos; §17 ranking de productos vendidos, aprobada para implementar; rol Programador; ventas y caja §15 implementada en #65; descuentos y métricas §16 aprobada para implementar) |
+| Versión | 0.19.0 (§23.7 historial de compras de los clientes guardados; §23.6 condición frente al IVA del cliente y factura con sus datos; §25 datos del comprador en el comprobante fiscal, implementada con un desvío en §25.9; §15.6 reintento de `void_sale` en ventas sin movimientos; §24 venta de productos sin stock cargado, propuesta; §22.6 contingencia con CAEA: base de datos y funciones implementadas sin desplegar, pantallas pendientes; §23 clientes y cuentas corrientes, implementada, con dos correcciones; §22 facturación electrónica ARCA; §21 PLU de balanza en productos, aprobada para implementar; §20 importe manual para productos de balanza y líneas libres, aprobada para implementar; convención de ruta de imágenes de productos, §5.5; propuesta: §18 datos del comercio para el ticket y §19 historial de precios y aumentos masivos; §17 ranking de productos vendidos, aprobada para implementar; rol Programador; ventas y caja §15 implementada en #65; descuentos y métricas §16 aprobada para implementar) |
 | Estado | **VIGENTE — EL BACKEND CONCUERDA CON OBSERVACIONES (v0.5.2, §14)** |
 | Alcance | Productos, lotes, vencimientos, stock y movimientos; ventas y caja (§15); descuentos por cantidad y métricas de ventas (§16); ranking de productos vendidos (§17); datos del comercio y aumentos de precios (§18 y §19, propuesta) |
 | Fuentes | `CLAUDE.md`, skills `supabase-database`, `inventory-domain`, `security-rls`, `testing-migrations`, `docs/RELEVAMIENTO_RESPUESTAS.md` |
@@ -1129,6 +1129,7 @@ volver a registrar la concordancia.
 | 0.16.3 | 2026-12-02 | §25: decisiones del dueño sobre P-83 (**se registra** quién consulta y cuándo, sin el CUIT ni los datos: tabla nueva `padron_lookups`, sin tope de consultas), P-84 (nombre y domicilio se conservan lo que dure el comprobante) y P-85 (se autoriza el servicio en ARCA, primero en homologación). Se descarta el código `PADRON_RATE_LIMITED`. Sigue sin implementar |
 | 0.16.4 | 2026-12-02 | §25: el dueño autorizó el servicio en homologación y se probó (§25.2, «Verificación en homologación»): el ticket de acceso se obtiene y `getPersona_v2` responde. Corrección: la dirección de homologación que da el manual no resuelve; se usa la de `afip.gov.ar`. El domicilio puede venir sin localidad y hay distintos `errorConstancia`. Sigue sin implementar |
 | 0.17.0 | 2026-12-02 | §25 **implementada** (a pedido de `efacelli`, frontend y backend en el mismo PR). Desvío (§25.9): nombre y domicilio van en una tabla nueva solo-agregado, `fiscal_document_receivers`, escrita por `fiscal_receiver_save` (`service_role`), en lugar de columnas en `fiscal_documents` y parámetros nuevos en `fiscal_begin`/`fiscal_caea_emit`; la función de registro se llama `fiscal_padron_lookup_log`. Código nuevo `INVALID_RECEIVER_DETAILS`. La condición IVA exento todavía no se sugiere. Función `arca-padron` y «Traer datos de ARCA» en la caja y en la facturación de la venta |
+| 0.19.0 | 2026-12-09 | §23.7 (a pedido de `efacelli`): tabla nueva `sale_customers` (cliente de cada venta, inmutable), RPC `register_customer_sale` (venta común a un cliente guardado), trigger que anota las ventas fiadas y relleno de las existentes, vista `v_customer_purchases`. La caja permite elegir el cliente en cualquier cobro y la ficha muestra el historial (migración `20261209100000_customer_purchases.sql`) |
 | 0.18.0 | 2026-12-07 | §23.6 (a pedido de `efacelli`): columna nueva `customers.vat_condition_id smallint` nula (códigos de ARCA 1, 4, 5, 6, 7, 13, 16), editable por encargado y dueño; `v_customer_balances` la suma al final. La caja y el detalle de la venta completan la factura con los datos del cliente guardado (migración `20261207100000_customer_vat_condition.sql`) |
 
 ---
@@ -2746,6 +2747,26 @@ A pedido de `efacelli` (2026-12-07). Migración `20261207100000_customer_vat_con
   y en «Facturar…» del detalle de la venta (cliente del cargo vigente). Sin condición cargada: con DNI queda consumidor
   final; con CUIT se deja la elegida y se avisa para revisarla o traerla de ARCA (§25). Todo se puede corregir antes de
   emitir. **No cambia** lo que se envía a ARCA ni `arca-emitir`.
+
+### 23.7 Historial de compras del cliente guardado (v0.19.0)
+
+A pedido de `efacelli` (2026-12-09). Migración `20261209100000_customer_purchases.sql`; pruebas
+`supabase/tests/34_customer_purchases.test.sql`.
+
+- **`sale_customers`** (RLS; solo lectura para la app; inmutable): `sale_id` (PK, FK `sales`), `customer_id` (FK
+  `customers`), `created_at`, `created_by`. Una fila por venta hecha a un cliente guardado. `sales` es append-only, por
+  eso el cliente va en una tabla aparte. Se ve si se ve la venta (el empleado, las suyas; encargado y dueño, todas).
+- **`register_customer_sale(p_idempotency_key, p_cash_session_id, p_customer_id, p_items, p_payments, p_notes default null)
+  → sales`** (todos): `register_sale` y la fila de `sale_customers` en una transacción. Idempotente (otro cliente con la
+  misma clave → `IDEMPOTENCY_CONFLICT`); cliente inexistente o inactivo → `CUSTOMER_NOT_FOUND`. No acepta pago `account`
+  (sigue siendo `register_account_sale`).
+- **Ventas fiadas:** un trigger en `customer_account_charges` las anota solas. La migración completó las que ya existían.
+  Las ventas comunes anteriores no tenían cliente y no aparecen.
+- **`v_customer_purchases`** (`security_invoker`): `customer_id`, `sale_id`, `sale_number`, `created_at`,
+  `total_amount`, `status`, `voided_at`, `on_account`, `items` (jsonb: `product_name`, `quantity`, `sale_unit` —
+  nula en líneas libres —, `line_total`). Las anuladas siguen, marcadas.
+- **Caja:** al cobrar se puede elegir «Cliente (opcional)» con cualquier medio de pago. **Ficha del cliente:** sección
+  «Historial de compras» con fecha, productos y monto, de a 50.
 
 ---
 

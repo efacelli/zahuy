@@ -15,6 +15,7 @@ import { useSupabase } from '../../lib/supabase-context'
 import { usePermissions } from '../auth/useProfile'
 import { CustomerFormDialog } from './CustomerFormDialog'
 import { CustomerPaymentDialog } from './CustomerPaymentDialog'
+import { CustomerPurchases } from './CustomerPurchases'
 import { CustomerStatus } from './CustomersPage'
 import {
   authorizeOverLimit,
@@ -161,6 +162,8 @@ export function CustomerDetailPage() {
         </p>
       )}
       {c.notes && <p className={styles.muted}>{c.notes}</p>}
+
+      <CustomerPurchases customerId={c.customer_id} />
 
       <h2>Estado de cuenta</h2>
       <DataTable

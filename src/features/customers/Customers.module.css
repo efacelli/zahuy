@@ -69,3 +69,8 @@
   text-decoration: line-through;
   color: var(--color-text-muted);
 }
+
+.purchaseItems {
+  margin: 0;
+  padding-left: var(--space-4);
+}

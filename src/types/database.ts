@@ -241,6 +241,12 @@ isOneToOne: true
       foreignKeyName: "customer_account_charges_sale_id_fkey"
       columns: ["sale_id"]
 isOneToOne: true
+      referencedRelation: "v_customer_purchases"
+      referencedColumns: ["sale_id"]
+    },{
+      foreignKeyName: "customer_account_charges_sale_id_fkey"
+      columns: ["sale_id"]
+isOneToOne: true
       referencedRelation: "v_unstocked_sale_items"
       referencedColumns: ["sale_id"]
     }
@@ -459,6 +465,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "sales"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fiscal_documents_sale_id_fkey"
+      columns: ["sale_id"]
+isOneToOne: false
+      referencedRelation: "v_customer_purchases"
+      referencedColumns: ["sale_id"]
     },{
       foreignKeyName: "fiscal_documents_sale_id_fkey"
       columns: ["sale_id"]
@@ -711,6 +723,56 @@ isOneToOne: false
                   Relationships: [
                     
                   ]
+                },"sale_customers": {
+                  Row: {
+                    "created_at": string,"created_by": string,"customer_id": string,"sale_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string,"customer_id": string,"sale_id": string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string,"customer_id"?: string,"sale_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "sale_customers_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "sale_customers_customer_id_fkey"
+      columns: ["customer_id"]
+isOneToOne: false
+      referencedRelation: "customers"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "sale_customers_customer_id_fkey"
+      columns: ["customer_id"]
+isOneToOne: false
+      referencedRelation: "v_customer_balances"
+      referencedColumns: ["customer_id"]
+    },{
+      foreignKeyName: "sale_customers_sale_id_fkey"
+      columns: ["sale_id"]
+isOneToOne: true
+      referencedRelation: "sales"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "sale_customers_sale_id_fkey"
+      columns: ["sale_id"]
+isOneToOne: true
+      referencedRelation: "v_customer_purchases"
+      referencedColumns: ["sale_id"]
+    },{
+      foreignKeyName: "sale_customers_sale_id_fkey"
+      columns: ["sale_id"]
+isOneToOne: true
+      referencedRelation: "v_unstocked_sale_items"
+      referencedColumns: ["sale_id"]
+    }
+                  ]
                 },"sale_item_stock_resolutions": {
                   Row: {
                     "note": string | null,"resolved_at": string,"resolved_by": string,"sale_item_id": string
@@ -783,6 +845,12 @@ isOneToOne: false
       foreignKeyName: "sale_items_sale_id_fkey"
       columns: ["sale_id"]
 isOneToOne: false
+      referencedRelation: "v_customer_purchases"
+      referencedColumns: ["sale_id"]
+    },{
+      foreignKeyName: "sale_items_sale_id_fkey"
+      columns: ["sale_id"]
+isOneToOne: false
       referencedRelation: "v_unstocked_sale_items"
       referencedColumns: ["sale_id"]
     }
@@ -827,6 +895,12 @@ isOneToOne: false
       foreignKeyName: "sale_payments_sale_id_fkey"
       columns: ["sale_id"]
 isOneToOne: false
+      referencedRelation: "v_customer_purchases"
+      referencedColumns: ["sale_id"]
+    },{
+      foreignKeyName: "sale_payments_sale_id_fkey"
+      columns: ["sale_id"]
+isOneToOne: false
       referencedRelation: "v_unstocked_sale_items"
       referencedColumns: ["sale_id"]
     }
@@ -849,6 +923,12 @@ isOneToOne: false
 isOneToOne: true
       referencedRelation: "sales"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "sale_voids_sale_id_fkey"
+      columns: ["sale_id"]
+isOneToOne: true
+      referencedRelation: "v_customer_purchases"
+      referencedColumns: ["sale_id"]
     },{
       foreignKeyName: "sale_voids_sale_id_fkey"
       columns: ["sale_id"]
@@ -1107,6 +1187,26 @@ isOneToOne: false
                   ComputedFields: never
                   Relationships: [
                     
+                  ]
+                },"v_customer_purchases": {
+                  Row: {
+                    "created_at": string,"customer_id": string,"items": Json | null,"on_account": boolean | null,"sale_id": string,"sale_number": number,"status": Database["public"]['Enums']["sale_status"],"total_amount": number,"voided_at": string | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "sale_customers_customer_id_fkey"
+      columns: ["customer_id"]
+isOneToOne: false
+      referencedRelation: "customers"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "sale_customers_customer_id_fkey"
+      columns: ["customer_id"]
+isOneToOne: false
+      referencedRelation: "v_customer_balances"
+      referencedColumns: ["customer_id"]
+    }
                   ]
                 },"v_inventory_summary": {
                   Row: {
@@ -1637,6 +1737,33 @@ isOneToOne: false
                           SetofOptions: {
         from: "*"
         to: "customer_payments"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"register_customer_sale":
+{ Args: { "p_cash_session_id": string,"p_customer_id": string,"p_idempotency_key": string,"p_items": Json,"p_notes"?: string,"p_payments": Json }; Returns: {
+              "cash_session_id": string,
+"created_at": string,
+"created_by": string,
+"discount_total": number,
+"id": string,
+"idempotency_key": string,
+"net_amount": number,
+"notes": string | null,
+"request_hash": string,
+"rounding_amount": number,
+"rounding_multiple": number,
+"sale_number": number,
+"status": Database["public"]['Enums']["sale_status"],
+"total_amount": number,
+"vat_amount": number,
+"void_reason": string | null,
+"voided_at": string | null,
+"voided_by": string | null
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "sales"
         isOneToOne: true
         isSetofReturn: false
       } },
