@@ -80,12 +80,12 @@ function historyRow(overrides: Record<string, unknown>) {
   }
 }
 
-function setup(role: 'staff' | 'manager', history: Record<string, unknown>[] = []) {
+function setup(role: 'staff' | 'manager', history: Record<string, unknown>[] = [], path = '/productos/movimientos') {
   const fake = createFakeSupabase(fakeSession(), { role })
   fake.setTable('stock_movements', history)
   fake.setTable('products', [PRODUCT, CHEESE])
-  renderApp('/movimientos', fake.client)
-  return { fake, user: userEvent.setup() }
+  const router = renderApp(path, fake.client)
+  return { fake, router, user: userEvent.setup() }
 }
 
 async function pickProduct(user: ReturnType<typeof userEvent.setup>, name: string) {
@@ -93,6 +93,24 @@ async function pickProduct(user: ReturnType<typeof userEvent.setup>, name: strin
 }
 
 describe('pantalla de Movimientos', () => {
+  it('es una pestaña de Productos y ya no está en el menú', async () => {
+    setup('manager')
+    const tabs = await screen.findByRole('navigation', { name: 'Secciones de Productos' })
+    expect(within(tabs).getByRole('link', { name: 'Movimientos de stock' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('heading', { level: 1, name: 'Productos' })).toBeInTheDocument()
+    expect(await screen.findByText('Todavía no hay movimientos')).toBeInTheDocument()
+    const menu = screen.getAllByRole('navigation').find((n) => n.getAttribute('aria-label') !== 'Secciones de Productos')!
+    expect(within(menu).queryByRole('link', { name: 'Movimientos de stock' })).not.toBeInTheDocument()
+  })
+
+  it('la dirección vieja /movimientos lleva a la pestaña y conserva el filtro', async () => {
+    const { router } = setup('manager', [], '/movimientos?tipo=shrinkage')
+    expect(await screen.findByText('No hay movimientos de ese tipo')).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/productos/movimientos')
+    expect(router.state.location.search).toBe('?tipo=shrinkage')
+    expect(screen.getByRole('combobox', { name: 'Tipo de movimiento' })).toHaveValue('shrinkage')
+  })
+
   it('muestra el historial con producto, lote, signo, saldo y usuario', async () => {
     setup('manager', [
       historyRow({}),
@@ -269,7 +287,7 @@ describe('pantalla de Movimientos', () => {
   it('si la tabla de movimientos no existe, lo avisa', async () => {
     const fake = createFakeSupabase(fakeSession())
     fake.setTable('stock_movements', null, { code: 'PGRST200', message: 'Could not find a relationship' })
-    renderApp('/movimientos', fake.client)
+    renderApp('/productos/movimientos', fake.client)
     expect(await screen.findByText(/todavía no está disponible en el servidor/)).toBeInTheDocument()
   })
 })

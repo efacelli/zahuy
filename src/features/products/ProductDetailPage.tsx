@@ -195,7 +195,7 @@ export function ProductDetailPage() {
       {(movements.data?.total ?? 0) > (movements.data?.rows.length ?? 0) && (
         <p className={styles.more}>
           Se muestran los últimos {movements.data?.rows.length}. El historial completo está en{' '}
-          <Link to="/movimientos">Movimientos</Link>.
+          <Link to="/productos/movimientos">Movimientos de stock</Link>.
         </p>
       )}
 

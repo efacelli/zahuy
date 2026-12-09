@@ -33,13 +33,7 @@ export const NAV_ITEMS: NavItem[] = [
     path: '/productos',
     label: 'Productos',
     icon: 'products',
-    description: 'Catálogo, lotes y vencimientos, y cargar inventario con el lector.',
-  },
-  {
-    path: '/movimientos',
-    label: 'Movimientos de stock',
-    icon: 'movements',
-    description: 'Ingresos, salidas, ajustes, mermas, daños y devoluciones.',
+    description: 'Catálogo, lotes y vencimientos, movimientos de stock y cargar inventario con el lector.',
   },
   { path: '/alertas', label: 'Alertas', icon: 'alerts', description: 'Lotes próximos a vencer y vencidos.' },
   {
