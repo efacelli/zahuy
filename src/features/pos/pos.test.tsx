@@ -91,19 +91,19 @@ describe('carrito (reglas puras)', () => {
   })
 
   it('descuento por cantidad: sugerido, elegido y cuentas de la base (§16.2)', () => {
-    const six = priceLine({ kind: 'product', key: 'k', product: p, quantity: 6, discountPercent: null }, DEFAULT_DISCOUNT_RULE)
+    const six = priceLine({ kind: 'product', key: 'k', product: p, quantity: 6, discountPercent: null, unitPrice: null }, DEFAULT_DISCOUNT_RULE)
     // 6 × 412,33 = 2473,98; 5 % = 123,70 (redondeado); línea = 2350,28.
     expect(six).toMatchObject({ suggestedPercent: 5, appliedPercent: 5, listTotal: 2473.98, discountAmount: 123.7, total: 2350.28 })
-    const edited = priceLine({ kind: 'product', key: 'k', product: p, quantity: 6, discountPercent: 0 }, DEFAULT_DISCOUNT_RULE)
+    const edited = priceLine({ kind: 'product', key: 'k', product: p, quantity: 6, discountPercent: 0, unitPrice: null }, DEFAULT_DISCOUNT_RULE)
     expect(edited).toMatchObject({ suggestedPercent: 5, appliedPercent: 0, discountAmount: 0, total: 2473.98 })
     // El elegido se conserva al cambiar la cantidad; el sugerido acompaña a la cantidad.
     let lines = cartReducer([], { type: 'add', product: p, quantity: 6 })
     lines = cartReducer(lines, { type: 'discount', key: lines[0]!.key, percent: 12.5 })
     lines = cartReducer(lines, { type: 'add', product: p })
     expect(lines[0]).toMatchObject({ quantity: 7, discountPercent: 12.5 })
-    const queso = priceLine({ kind: 'product', key: 'q', product: QUESO as unknown as CartProduct, quantity: 6.5, discountPercent: null }, DEFAULT_DISCOUNT_RULE)
+    const queso = priceLine({ kind: 'product', key: 'q', product: QUESO as unknown as CartProduct, quantity: 6.5, discountPercent: null, unitPrice: null }, DEFAULT_DISCOUNT_RULE)
     expect(queso.suggestedPercent).toBe(0)
-    const cart = priceCart([...lines, { kind: 'product', key: 'x', product: p, quantity: 12, discountPercent: null }], DEFAULT_DISCOUNT_RULE)
+    const cart = priceCart([...lines, { kind: 'product', key: 'x', product: p, quantity: 12, discountPercent: null, unitPrice: null }], DEFAULT_DISCOUNT_RULE)
     expect(cart.discountTotal).toBe(Math.round((360.79 + 494.8) * 100) / 100)
   })
 
@@ -366,6 +366,51 @@ describe('pantalla de caja', () => {
     expect(within(ticket).getByText(/Desc\. 10 %/)).toBeInTheDocument()
   })
 
+  it('el cajero cambia el precio de un producto cargado: cantidad × precio, sin descuento (P-88)', async () => {
+    const { fake, user } = setup()
+    fake.setRpcResult('register_sale', { id: 'sale-9', sale_number: 21, total_amount: 1000, created_at: '2026-11-15T15:00:00Z' })
+    await enterSale(user)
+    await user.type(scanField(), '6*7790000000017{Enter}')
+    const cart = await screen.findByRole('table', { name: 'Productos del carrito' })
+    const focusBack = () => waitFor(() => expect(scanField()).toHaveFocus())
+    await focusBack()
+    const price = within(cart).getByLabelText('Precio de Yogur frutilla')
+    expect(price).toHaveValue('412,33')
+
+    // Precio inválido: avisa y queda el de Zahuy.
+    await user.clear(price)
+    await user.type(price, '0{Enter}')
+    expect(await screen.findByRole('alert')).toHaveTextContent('mayor que cero')
+    await focusBack()
+    expect(price).toHaveValue('412,33')
+
+    await user.clear(price)
+    await user.type(price, '250{Enter}')
+    await focusBack()
+    expect(within(cart).getByText('Precio cambiado')).toBeInTheDocument()
+    // 6 × 250 = 1500 y sin descuento por cantidad.
+    expect(screen.getByLabelText('Total')).toHaveTextContent('1.500,00')
+    expect(within(cart).queryByLabelText('Descuento de Yogur frutilla (%)')).not.toBeInTheDocument()
+
+    // Volver al de Zahuy y cambiarlo otra vez.
+    await user.click(within(cart).getByRole('button', { name: /^De Zahuy/ }))
+    expect(screen.getByLabelText('Total')).toHaveTextContent('2.350,28')
+    await user.clear(price)
+    await user.type(price, '166,67{Enter}')
+    await focusBack()
+    // 6 × 166,67 = 1000,02.
+    expect(screen.getByLabelText('Total')).toHaveTextContent('1.000,02')
+
+    await user.type(scanField(), '{Enter}')
+    const dialog = await screen.findByRole('dialog', { name: 'Cobrar' })
+    await user.click(within(dialog).getByRole('button', { name: 'Confirmar venta' }))
+    await waitFor(() => expect(fake.rpc).toHaveBeenCalledOnce())
+    const [, params] = fake.rpc.mock.calls[0] as [string, Record<string, unknown>]
+    expect(params).toMatchObject({
+      p_items: [{ product_id: YOGUR.id, quantity: 6, discount_percent: 0, manual_line_total: 1000.02 }],
+    })
+  })
+
   it('todo con débito: redondea igual (412,33 → 400)', async () => {
     const { fake, user } = setup()
     fake.setRpcResult('register_sale', { id: 'sale-2', sale_number: 16, total_amount: 412.33, created_at: '2026-11-15T15:00:00Z' })
@@ -476,7 +521,11 @@ describe('caja: balanza y productos sin cargar (§20)', () => {
     expect(free).toHaveTextContent(/descripción/i)
     await user.type(within(free).getByLabelText(/^Descripción/), 'Pan casero')
     await user.selectOptions(within(free).getByLabelText(/^IVA/), '10.5')
-    await user.type(within(free).getByLabelText(/^Importe total/), '1500')
+    // Precio de una unidad: 3 × 500 = 1500 (P-88).
+    await user.clear(within(free).getByLabelText(/^Cantidad/))
+    await user.type(within(free).getByLabelText(/^Cantidad/), '3')
+    await user.type(within(free).getByLabelText(/^Precio por unidad/), '500')
+    expect(free).toHaveTextContent('Total: $ 1.500,00 (3 × $ 500,00)')
     await user.click(within(free).getByRole('button', { name: 'Agregar al carrito' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(screen.getByLabelText('Total')).toHaveTextContent('3.827,50')
@@ -488,7 +537,7 @@ describe('caja: balanza y productos sin cargar (§20)', () => {
     const [, params] = fake.rpc.mock.calls[0] as [string, Record<string, unknown>]
     expect(params).toMatchObject({
       p_items: [
-        { product_id: null, description: 'Pan casero', vat_rate: 10.5, quantity: 1, discount_percent: 0, manual_line_total: 1500 },
+        { product_id: null, description: 'Pan casero', vat_rate: 10.5, quantity: 3, discount_percent: 0, manual_line_total: 1500 },
         { product_id: QUESO.id, quantity: 0.245, discount_percent: 0, manual_line_total: 2327.5 },
       ],
     })

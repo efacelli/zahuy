@@ -22,10 +22,14 @@ export interface FiscalTicketItem {
   quantity: number
   /** Lo cobrado por la línea, con IVA y con el descuento ya aplicado. */
   lineTotal: number
+  /** Para la factura A4: SKU del producto (las líneas libres no tienen) y el descuento por cantidad. */
+  code?: string | null
+  discountPercent?: number
+  discountAmount?: number
 }
 
 /** Código QR de ARCA como SVG (un solo trazado: liviano de imprimir). */
-function QrCode({ text }: { text: string }) {
+export function QrCode({ text }: { text: string }) {
   const qr = qrcode(0, 'M')
   qr.addData(text)
   qr.make()

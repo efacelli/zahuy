@@ -15,7 +15,17 @@ import { parseDecimalInput } from '../../lib/numbers'
 import { useSupabase } from '../../lib/supabase-context'
 import { useBarcodeScanner } from '../barcode/useBarcodeScanner'
 import { searchProducts } from '../movements/movements-api'
-import { cartQuantity, cartReducer, lineName, mixError, parseScanInput, priceCart, quantityError, type CartProduct } from './cart'
+import {
+  cartQuantity,
+  cartReducer,
+  lineName,
+  mixError,
+  parseAmount,
+  parseScanInput,
+  priceCart,
+  quantityError,
+  type CartProduct,
+} from './cart'
 import { CloseSessionDialog } from './CloseSessionDialog'
 import { PaymentDialog, type CompletedSale } from './PaymentDialog'
 import { FreeItemDialog } from './FreeItemDialog'
@@ -305,6 +315,7 @@ export function SaleScreen({ session, onLeave }: { session: OpenSession; onLeave
                       <td>
                         {name}
                         {l.kind === 'product' && <span className={styles.muted}> · SKU {l.product.sku}</span>}
+                        {l.kind === 'product' && l.unitPrice !== null && <span className={styles.lineTag}>Precio cambiado</span>}
                         {l.kind === 'manual' && <span className={styles.lineTag}>Importe de etiqueta · SKU {l.product.sku}</span>}
                         {l.kind === 'free' && (
                           <span className={styles.lineTag}>Sin cargar · IVA {formatNumber(l.vatRate)} %</span>
@@ -330,10 +341,32 @@ export function SaleScreen({ session, onLeave }: { session: OpenSession; onLeave
                         )}
                       </td>
                       <td className={styles.num}>
-                        {l.kind === 'product' ? formatMoney(l.product.sale_price_with_vat) : <span className={styles.muted}>—</span>}
+                        {l.kind === 'product' ? (
+                          <PriceInput
+                            label={`Precio de ${name}`}
+                            catalog={l.product.sale_price_with_vat}
+                            edited={l.unitPrice}
+                            onChange={(unitPrice) => {
+                              // Volver al precio de Zahuy con una etiqueta de balanza del mismo producto mezclaría precios (§20.2).
+                              const scale = unitPrice === null && lines.some((x) => x.kind === 'manual' && x.product.id === l.product.id)
+                              if (scale) {
+                                return setMessage({
+                                  tone: 'error',
+                                  text: `${name} también está con importe de etiqueta: dejalo con el precio cambiado o quitá esa línea.`,
+                                })
+                              }
+                              dispatch({ type: 'price', key: l.key, unitPrice })
+                            }}
+                            onError={(text) => setMessage({ tone: 'error', text: `${name}: ${text}` })}
+                          />
+                        ) : l.kind === 'free' && l.quantity > 1 ? (
+                          formatMoney(Math.round((l.manualTotal / l.quantity) * 100) / 100)
+                        ) : (
+                          <span className={styles.muted}>—</span>
+                        )}
                       </td>
                       <td className={styles.num}>
-                        {l.kind === 'product' ? (
+                        {l.kind === 'product' && l.unitPrice === null ? (
                           <DiscountInput
                             label={`Descuento de ${name}`}
                             applied={l.appliedPercent}
@@ -529,6 +562,66 @@ function QuantityInput({
     </span>
   )
 }
+
+/**
+ * Precio unitario con IVA de la línea (P-88): cualquier usuario lo puede cambiar en la caja. Vacío o igual al de
+ * Zahuy vuelve al precio de Zahuy. Con precio cambiado la línea no lleva descuento por cantidad.
+ */
+function PriceInput({
+  label,
+  catalog,
+  edited,
+  onChange,
+  onError,
+}: {
+  label: string
+  catalog: number
+  edited: number | null
+  onChange: (unitPrice: number | null) => void
+  onError: (text: string) => void
+}) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const shown = draft ?? toMoneyInput(edited ?? catalog)
+  const commit = () => {
+    if (draft === null) return
+    setDraft(null)
+    if (draft.trim() === '') return onChange(null)
+    const amount = parseAmount(draft)
+    if (amount.value === null) return onError(amount.error ?? 'Precio inválido.')
+    onChange(amount.value === catalog ? null : amount.value)
+  }
+  return (
+    <span className={styles.discount}>
+      <span className={styles.discountField}>
+        $
+        <input
+          className={`input ${styles.priceInput}`}
+          inputMode="decimal"
+          aria-label={label}
+          value={shown}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              commit()
+              focusScan()
+            }
+            if (e.key === 'Escape') setDraft(null)
+          }}
+        />
+      </span>
+      {edited !== null && (
+        <button type="button" className={styles.discountReset} onClick={() => onChange(null)}>
+          De Zahuy: {formatMoney(catalog)}
+        </button>
+      )}
+    </span>
+  )
+}
+
+const toMoneyInput = (n: number) => n.toFixed(2).replace('.', ',')
 
 function DiscountInput({
   label,

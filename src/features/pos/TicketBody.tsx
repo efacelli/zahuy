@@ -10,6 +10,8 @@ import styles from './Pos.module.css'
 
 export interface TicketLine {
   name: string
+  /** SKU del producto, para la factura A4; las líneas libres no tienen. */
+  code?: string | null
   /** Importe escrito en la caja (etiqueta de balanza o producto sin cargar, §20). */
   manual?: boolean
   quantity: number

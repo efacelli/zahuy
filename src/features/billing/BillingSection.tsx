@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { Icon } from '../../components/ui/Icon'
 import { useToast } from '../../components/ui/toast-context'
@@ -23,6 +23,8 @@ import {
   fetchSaleDocuments,
   fiscalMessage,
   formatCbteNumber,
+  A4_COPIES,
+  isA4Printable,
   EMPTY_RECEIVER,
   receiverError,
   receiverFromCustomer,
@@ -33,6 +35,8 @@ import {
   type ReceiverForm,
 } from './billing-api'
 import { FiscalTicket, type FiscalTicketItem } from './FiscalTicket'
+import { PrintInvoiceA4 } from './FiscalInvoiceA4'
+import { fetchStoreInfo, STORE_INFO_KEY } from '../settings/sales-settings-api'
 import { ReceiverFields } from './ReceiverFields'
 import { fetchCustomer, fetchSaleCustomerId } from '../customers/customers-api'
 import styles from './Billing.module.css'
@@ -163,6 +167,11 @@ export function BillingSection({
 
   /** Qué comprobante autorizado se muestra e imprime (por defecto, el último). */
   const [viewId, setViewId] = useState<string | null>(null)
+  /** Factura B en hoja A4: cuántas copias (se recuerda en este equipo) y si se está imprimiendo. */
+  const [copies, setCopies] = useState(readA4Copies)
+  const [printingA4, setPrintingA4] = useState(false)
+  const stopPrintingA4 = useCallback(() => setPrintingA4(false), [])
+  const store = useQuery({ queryKey: STORE_INFO_KEY, queryFn: () => fetchStoreInfo(client), staleTime: 300_000 })
 
   if (!settings.data) return null
   if (settings.data.environment === 'off' && rows.length === 0) return null
@@ -315,9 +324,62 @@ export function BillingSection({
               </select>
             </div>
           )}
+          {isA4Printable(shown) && (
+            <div className={styles.a4}>
+              <label htmlFor="bill-a4-copies">Hoja A4</label>
+              <select
+                id="bill-a4-copies"
+                className="select"
+                value={copies}
+                onChange={(e) => {
+                  const n = Number(e.target.value)
+                  setCopies(n)
+                  writeA4Copies(n)
+                }}
+              >
+                {A4_COPIES.map((c) => (
+                  <option key={c.value} value={c.value}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+              <Button onClick={() => setPrintingA4(true)}>Imprimir factura A4</Button>
+            </div>
+          )}
           <FiscalTicket doc={shown} settings={settings.data} items={items} invoice={shownInvoice} />
+          {printingA4 && (
+            <PrintInvoiceA4
+              doc={shown}
+              settings={settings.data}
+              items={items}
+              invoice={shownInvoice}
+              storeName={store.data?.store_name ?? null}
+              saleCondition={saleCustomer.data ? 'Cuenta Corriente' : 'Contado'}
+              copies={copies}
+              onDone={stopPrintingA4}
+            />
+          )}
         </>
       )}
     </section>
   )
+}
+
+const A4_COPIES_KEY = 'zahuy.a4-copies'
+
+function readA4Copies(): number {
+  try {
+    const n = Number(localStorage.getItem(A4_COPIES_KEY))
+    return n >= 1 && n <= 3 ? n : 1
+  } catch {
+    return 1
+  }
+}
+
+function writeA4Copies(n: number) {
+  try {
+    localStorage.setItem(A4_COPIES_KEY, String(n))
+  } catch {
+    // Sin almacenamiento: se usa la elección solo esta vez.
+  }
 }

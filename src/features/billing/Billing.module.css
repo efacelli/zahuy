@@ -215,3 +215,12 @@
 .fiscalReceiver {
   overflow-wrap: anywhere;
 }
+
+/* Factura B en hoja A4 (FiscalInvoiceA4.tsx). */
+.a4 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}

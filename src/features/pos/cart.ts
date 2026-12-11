@@ -25,6 +25,11 @@ export interface ProductLine {
   quantity: number
   /** Descuento elegido por el cajero, en %; null = el sugerido por la regla (§16.1). */
   discountPercent: number | null
+  /**
+   * Precio unitario con IVA cambiado por el cajero (§20.2, P-88); null = el de Zahuy. Con precio cambiado la línea va
+   * con importe manual (cantidad × precio) y sin descuento por cantidad.
+   */
+  unitPrice: number | null
 }
 
 /** Producto por kilo con el importe de la etiqueta de la balanza (§20, P-55 a P-57). */
@@ -60,6 +65,7 @@ export type CartAction =
   | { type: 'addFree'; description: string; vatRate: FreeVatRate; quantity: number; total: number }
   | { type: 'set'; key: string; quantity: number }
   | { type: 'discount'; key: string; percent: number | null }
+  | { type: 'price'; key: string; unitPrice: number | null }
   | { type: 'remove'; key: string }
   | { type: 'clear' }
 
@@ -77,7 +83,10 @@ export function lineName(line: CartLine): string {
  */
 export function mixError(lines: CartLine[], productId: string, kind: 'product' | 'manual'): string | null {
   for (const l of lines) {
-    if (l.kind === 'free' || l.kind === kind || l.product.id !== productId) continue
+    if (l.kind === 'free' || l.product.id !== productId) continue
+    // Un producto con el precio cambiado ya va con importe manual (P-88): se puede sumar una etiqueta de balanza.
+    const lineKind = l.kind === 'product' && l.unitPrice === null ? 'product' : 'manual'
+    if (lineKind === kind || (kind === 'product' && l.kind === 'product')) continue
     return kind === 'manual'
       ? `${l.product.name} ya está en el carrito con el precio de Zahuy. Quitalo para cobrarlo con el importe de la etiqueta.`
       : `${l.product.name} ya está en el carrito con importe de etiqueta. Cobralo igual (con la etiqueta o el botón de balanza) o quitá esa línea.`
@@ -95,7 +104,10 @@ export function cartReducer(lines: CartLine[], action: CartAction): CartLine[] {
       const quantity = action.quantity ?? 1
       const existing = lines.find((l): l is ProductLine => l.kind === 'product' && l.product.id === action.product.id)
       if (!existing) {
-        return [{ kind: 'product', key: `p-${action.product.id}`, product: action.product, quantity, discountPercent: null }, ...lines]
+        return [
+          { kind: 'product', key: `p-${action.product.id}`, product: action.product, quantity, discountPercent: null, unitPrice: null },
+          ...lines,
+        ]
       }
       return [
         { ...existing, product: action.product, quantity: roundQuantity(existing.quantity + quantity) },
@@ -132,6 +144,12 @@ export function cartReducer(lines: CartLine[], action: CartAction): CartLine[] {
         : lines.filter((l) => l.key !== action.key)
     case 'discount':
       return lines.map((l) => (l.key === action.key && l.kind === 'product' ? { ...l, discountPercent: action.percent } : l))
+    case 'price':
+      return lines.map((l) =>
+        l.key === action.key && l.kind === 'product'
+          ? { ...l, unitPrice: action.unitPrice === null ? null : roundMoney(action.unitPrice), discountPercent: null }
+          : l,
+      )
     case 'remove':
       return lines.filter((l) => l.key !== action.key)
     case 'clear':
@@ -161,6 +179,10 @@ export type PricedLine = CartLine & LinePricing
 export function priceLine(line: CartLine, rule: DiscountRule): PricedLine {
   if (line.kind !== 'product') {
     return { ...line, suggestedPercent: 0, appliedPercent: 0, listTotal: line.manualTotal, discountAmount: 0, total: line.manualTotal }
+  }
+  if (line.unitPrice !== null) {
+    const total = roundMoney(line.quantity * line.unitPrice)
+    return { ...line, suggestedPercent: 0, appliedPercent: 0, listTotal: total, discountAmount: 0, total }
   }
   const suggestedPercent = suggestedDiscount(line.quantity, line.product.sale_unit, rule)
   const appliedPercent = line.discountPercent ?? suggestedPercent
@@ -215,6 +237,15 @@ function saleItem(line: CartLine & Partial<LinePricing>, allowWithoutStock: bool
   const withoutStock = allowWithoutStock ? { allow_without_stock: true as const } : {}
   switch (line.kind) {
     case 'product':
+      if (line.unitPrice !== null) {
+        return {
+          product_id: line.product.id,
+          quantity: line.quantity,
+          discount_percent: 0,
+          manual_line_total: roundMoney(line.quantity * line.unitPrice),
+          ...withoutStock,
+        }
+      }
       return { product_id: line.product.id, quantity: line.quantity, discount_percent: line.appliedPercent ?? 0, ...withoutStock }
     case 'manual':
       return {
@@ -243,7 +274,7 @@ export function cartQuantity(lines: CartLine[], productId: string): number {
 
 /** ¿El carrito necesita las funciones de §20 en la base? */
 export function needsManualSupport(lines: CartLine[]): boolean {
-  return lines.some((l) => l.kind !== 'product')
+  return lines.some((l) => l.kind !== 'product' || l.unitPrice !== null)
 }
 
 /** Importe con el precio de Zahuy, para comparar con el de la etiqueta. */

@@ -407,6 +407,12 @@
   text-align: end;
 }
 
+/* Precio editable de la línea (P-88). */
+.priceInput {
+  width: 7.5rem;
+  text-align: end;
+}
+
 .discountReset {
   padding: 0;
   border: 0;
@@ -586,4 +592,10 @@
   border-left: 3px solid var(--color-warning);
   background: var(--color-warning-soft);
   color: var(--color-warning);
+}
+
+/* Total del producto sin cargar: cantidad × precio por unidad (P-88). */
+.freeTotal {
+  margin: 0;
+  font-size: var(--text-lg);
 }

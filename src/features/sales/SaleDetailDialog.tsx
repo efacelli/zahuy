@@ -142,7 +142,14 @@ function DetailContent({ sale, canVoid, onClose }: { sale: SaleRow; canVoid: boo
       <BillingSection
         saleId={sale.id}
         saleStatus={sale.status}
-        items={sale.sale_items.map((i) => ({ name: i.product_name, quantity: i.quantity, lineTotal: i.line_total }))}
+        items={sale.sale_items.map((i) => ({
+          name: i.product_name,
+          quantity: i.quantity,
+          lineTotal: i.line_total,
+          code: i.product_sku,
+          discountPercent: i.discount_percent,
+          discountAmount: i.discount_amount,
+        }))}
       />
 
       {/* Con un comprobante fiscal autorizado, lo que se imprime es ese comprobante y no el ticket interno. */}

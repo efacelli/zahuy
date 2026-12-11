@@ -136,13 +136,17 @@ select throws_ok(
       jsonb_build_array(pg_temp.it('KA', 0.2, null, '1800'), pg_temp.it('KA', 0.3)), pg_temp.debit(4500))$$,
   'P0001', 'INVALID_MANUAL_PRICE', 'manual y no manual del mismo producto -> INVALID_MANUAL_PRICE'
 );
-select throws_ok(
-  $$select public.register_sale(gen_random_uuid(), pg_temp.sid('S1'), jsonb_build_array(pg_temp.it('UA', 1, null, '1200')), pg_temp.debit(1200))$$,
-  'P0001', 'INVALID_MANUAL_PRICE', 'producto por unidad con importe manual -> INVALID_MANUAL_PRICE'
+-- P-88: el cajero puede cambiar el precio de cualquier producto (no solo los de kilo).
+insert into t_s select 'M4', (public.register_sale(gen_random_uuid(), pg_temp.sid('S1'),
+  jsonb_build_array(pg_temp.it('UA', 4, null, '8')), pg_temp.debit(8))).id;
+select results_eq(
+  $$select price_source, quantity, unit_price_with_vat, line_total, discount_amount from public.sale_items where sale_id = pg_temp.vid('M4')$$,
+  $$values ('manual'::text, 4.000::numeric, 2.00::numeric, 8.00::numeric, 0.00::numeric)$$,
+  'M4: producto por unidad con precio cambiado: 4 × 2 = 8, importe manual sin descuento (P-88)'
 );
-select throws_ok(
+select lives_ok(
   $$select public.register_sale(gen_random_uuid(), pg_temp.sid('S1'), jsonb_build_array(pg_temp.it('KL', 1, null, '1200')), pg_temp.debit(1200))$$,
-  'P0001', 'INVALID_MANUAL_PRICE', 'producto por litro con importe manual -> INVALID_MANUAL_PRICE (solo kilo)'
+  'producto por litro con importe manual -> válido (P-88)'
 );
 select throws_ok(
   $$select public.register_sale(gen_random_uuid(), pg_temp.sid('S1'), jsonb_build_array(pg_temp.it('KA', 0.2, null, '0')), pg_temp.debit(100))$$,

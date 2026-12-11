@@ -70,7 +70,14 @@ export function SaleTicket({ sale, registerName, onNext }: { sale: CompletedSale
         <BillingSection
           saleId={sale.saleId}
           saleStatus="completed"
-          items={sale.lines.map((l) => ({ name: l.name, quantity: l.quantity, lineTotal: l.lineTotal }))}
+          items={sale.lines.map((l) => ({
+            name: l.name,
+            quantity: l.quantity,
+            lineTotal: l.lineTotal,
+            code: l.code,
+            discountPercent: l.discountPercent,
+            discountAmount: l.discountAmount,
+          }))}
           autoInvoice={sale.invoice}
         />
       )}

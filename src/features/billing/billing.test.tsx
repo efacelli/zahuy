@@ -1,6 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { render } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import { FiscalInvoiceA4 } from './FiscalInvoiceA4'
 import { createFakeSupabase, fakeSession } from '../../test/fakeSupabase'
 import { renderApp } from '../../test/renderApp'
 import { arcaQrUrl, emitFiscalDocument, fiscalMessage, formatCbteNumber, receiverError, receiverFromCustomer, validateFiscalSettings, EMPTY_RECEIVER, type FiscalDocumentRow } from './billing-api'
@@ -304,6 +306,61 @@ describe('comprobante fiscal impreso', () => {
     expect(within(ticket).queryByRole('alert')).not.toBeInTheDocument()
     // El ticket interno no se imprime junto con la factura.
     expect(within(dialog).queryByText('NO VÁLIDO COMO FACTURA')).not.toBeInTheDocument()
+  })
+
+  it('Factura B en hoja A4: original, duplicado y triplicado con el formato de ARCA', async () => {
+    const { user } = setupFiscal()
+    const dialog = await openSale(user)
+    await within(dialog).findByLabelText('Comprobante fiscal')
+    await user.selectOptions(within(dialog).getByLabelText('Hoja A4'), '3')
+    expect(localStorage.getItem('zahuy.a4-copies')).toBe('3')
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {})
+    await user.click(within(dialog).getByRole('button', { name: 'Imprimir factura A4' }))
+    await waitFor(() => expect(print).toHaveBeenCalledOnce())
+    // Al cerrar el cuadro de impresión se desmonta y el body vuelve a imprimir el ticket.
+    await waitFor(() => expect(document.querySelector('[data-print="a4"]')).toBeNull())
+    expect(document.body).not.toHaveAttribute('data-print-a4')
+    print.mockRestore()
+    localStorage.removeItem('zahuy.a4-copies')
+  })
+
+  it('la hoja A4 lleva emisor, comprador, detalle, IVA contenido (Ley 27.743), CAE y QR', () => {
+    render(
+      <FiscalInvoiceA4
+        doc={{ ...DOC, environment: 'produccion' } as FiscalDocumentRow}
+        settings={{ id: 'fs-1', environment: 'produccion', pto_vta: 11, caea_pto_vta: null, issuerAvailable: true, ...ISSUER }}
+        items={[
+          { name: 'Leche entera', code: '000002', quantity: 2, lineTotal: 1000, discountPercent: 0, discountAmount: 0 },
+          { name: 'Turrón', code: null, quantity: 4, lineTotal: 210, discountPercent: 0, discountAmount: 0 },
+        ]}
+        storeName="Almacén de prueba"
+        saleCondition="Contado"
+        copies={2}
+      />,
+    )
+    const pages = screen.getAllByRole('region')
+    expect(pages.map((p) => p.getAttribute('aria-label'))).toEqual(['Factura B en A4: original', 'Factura B en A4: duplicado'])
+    const page = pages[0]!
+    expect(page).toHaveTextContent('ORIGINAL')
+    expect(page).not.toHaveTextContent('PRUEBA')
+    expect(page).toHaveTextContent('Almacén de prueba')
+    expect(page).toHaveTextContent('Razón Social: Razón social de prueba')
+    expect(page).toHaveTextContent('BCOD. 006')
+    expect(page).toHaveTextContent('Punto de Venta: 00011')
+    expect(page).toHaveTextContent('Comp. Nro: 00000012')
+    expect(page).toHaveTextContent('Fecha de Emisión: 17/11/2026')
+    expect(page).toHaveTextContent('Fecha de Inicio de Actividades: 01/03/2000')
+    expect(page).toHaveTextContent('Apellido y Nombre / Razón Social: Consumidor Final')
+    expect(page).toHaveTextContent('Condición de venta: Contado')
+    const rows = within(page).getAllByRole('row').map((r) => [...r.querySelectorAll('td')].map((c) => c.textContent))
+    expect(rows[1]).toEqual(['000002', 'Leche entera', '2,00', 'unidades', '500,00', '0,00', '0,00', '1000,00'])
+    expect(rows[2]).toEqual(['', 'Turrón', '4,00', 'unidades', '52,50', '0,00', '0,00', '210,00'])
+    expect(page).toHaveTextContent('Importe Total: $1210,00')
+    expect(page).toHaveTextContent('Régimen de Transparencia Fiscal al Consumidor (Ley 27.743)')
+    expect(page).toHaveTextContent('IVA Contenido: $ 210,00')
+    expect(page).toHaveTextContent('CAE N°: 86461234567890')
+    expect(page).toHaveTextContent('Fecha de Vto. de CAE: 27/11/2026')
+    expect(within(page).getByRole('img', { name: 'Código QR de ARCA' })).toBeInTheDocument()
   })
 
   it('una venta sin comprobante sigue mostrando el ticket interno', async () => {

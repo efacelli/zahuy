@@ -1,0 +1,259 @@
+/* Factura B en hoja A4, con el formato del comprobante en PDF de ARCA (FiscalInvoiceA4.tsx). */
+
+.printRoot {
+  display: none;
+}
+
+.sheet {
+  color: #000;
+  background: #fff;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 9pt;
+  line-height: 1.35;
+}
+
+.page {
+  width: 194mm;
+  min-height: 279mm;
+  box-sizing: border-box;
+  display: flex;
+}
+
+.page + .page {
+  break-before: page;
+}
+
+.frame {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #000;
+}
+
+.frame p {
+  margin: 0;
+}
+
+.copy {
+  padding: 1.5mm;
+  border-bottom: 1px solid #000;
+  text-align: center;
+  font-size: 12pt;
+  font-weight: 700;
+}
+
+.test {
+  padding: 1mm;
+  border-bottom: 1px solid #000;
+  text-align: center;
+  font-weight: 700;
+}
+
+.header {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-bottom: 1px solid #000;
+}
+
+.issuer,
+.number {
+  padding: 3mm 4mm;
+  display: flex;
+  flex-direction: column;
+  gap: 1mm;
+}
+
+.issuer {
+  border-right: 1px solid #000;
+  padding-right: 12mm;
+}
+
+.number {
+  padding-left: 14mm;
+}
+
+.storeName {
+  margin-bottom: 3mm !important;
+  text-align: center;
+  font-size: 16pt;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.title {
+  margin-bottom: 2mm !important;
+  font-size: 16pt;
+  font-weight: 700;
+}
+
+.spaced {
+  margin-top: 3mm !important;
+}
+
+.gap {
+  margin-left: 6mm;
+}
+
+/* Recuadro con la letra, sobre la línea que separa emisor y número. */
+.letter {
+  position: absolute;
+  top: -1px;
+  left: 50%;
+  width: 16mm;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  border: 1px solid #000;
+  border-top: 0;
+  background: #fff;
+}
+
+.letter span {
+  font-size: 24pt;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.letter small {
+  padding-bottom: 1mm;
+  font-size: 7pt;
+  font-weight: 700;
+}
+
+.receiver {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5mm 6mm;
+  padding: 3mm 4mm;
+  border-bottom: 1px solid #000;
+}
+
+.items {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.items th {
+  padding: 1.5mm 1.5mm;
+  border-top: 1px solid #000;
+  border-bottom: 1px solid #000;
+  background: #ccc;
+  font-size: 8pt;
+  text-align: center;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+.items td {
+  padding: 1mm 1.5mm;
+  vertical-align: top;
+}
+
+.desc {
+  width: 40%;
+  overflow-wrap: anywhere;
+}
+
+.num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.totals {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid #000;
+}
+
+.totals dl {
+  display: grid;
+  grid-template-columns: 1fr 30mm;
+  gap: 1.5mm 3mm;
+  margin: 0;
+  padding: 3mm 4mm;
+  font-weight: 700;
+}
+
+.totals dt {
+  text-align: right;
+}
+
+.totals dd {
+  margin: 0;
+  text-align: right;
+}
+
+.total {
+  font-size: 11pt;
+}
+
+.transparency {
+  padding: 2mm 4mm 3mm;
+  border-top: 1px solid #000;
+  display: flex;
+  flex-direction: column;
+  gap: 1mm;
+}
+
+.law {
+  font-style: italic;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.footer {
+  display: grid;
+  grid-template-columns: 30mm 1fr auto 1fr;
+  align-items: center;
+  gap: 4mm;
+  padding: 3mm 4mm;
+  border-top: 1px solid #000;
+}
+
+.qr svg {
+  margin: 0;
+  display: block;
+  width: 28mm;
+  height: 28mm;
+}
+
+.arcaName {
+  font-size: 20pt;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+.small {
+  font-size: 7pt;
+}
+
+.pageNo {
+  align-self: start;
+}
+
+.cae {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5mm;
+  text-align: right;
+}
+
+@media print {
+  /* Solo las hojas A4: el resto de la página (y el ticket) no se imprime. */
+  :global(body[data-print-a4]) > *:not(.printRoot) {
+    display: none !important;
+  }
+
+  :global(body[data-print-a4]) .printRoot {
+    display: block;
+    position: static;
+  }
+
+  .printRoot,
+  .printRoot * {
+    visibility: visible !important;
+  }
+}
