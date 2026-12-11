@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useController, type Control, type FieldPath } from 'react-hook-form'
 import { Button } from '../../components/ui/Button'
 import { FormField } from '../../components/ui/FormField'
@@ -49,12 +49,16 @@ export function CatalogCombobox({ id, label, table, name, control, required, err
   const [active, setActive] = useState(0)
   const [createError, setCreateError] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  /** Se movió con las flechas: Enter o Tab eligen la marcada aunque no se haya escrito nada. */
+  const [navigated, setNavigated] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const advance = () => {
     if (inputRef.current) focusNextField(inputRef.current)
   }
 
   const shown = text ?? selected?.name ?? ''
+  /** Recién al moverse o escribir hay una opción marcada (Enter la elige). */
+  const marking = navigated || (text ?? '').trim() !== ''
   const matches = filterOptions(options, text ?? '')
   const typed = (text ?? '').trim()
   const items: Item[] = [
@@ -62,10 +66,16 @@ export function CatalogCombobox({ id, label, table, name, control, required, err
     ...(canCreate && typed !== '' && !exactMatch(options, typed) ? [{ kind: 'create' as const, text: typed }] : []),
   ]
 
+  // La lista se desplaza para que la opción marcada siempre se vea.
+  useEffect(() => {
+    if (open) document.getElementById(`${listId}-${active}`)?.scrollIntoView?.({ block: 'nearest' })
+  }, [open, active, listId])
+
   function choose(option: Option) {
     field.onChange(option.id)
     setText(null)
     setOpen(false)
+    setNavigated(false)
     setCreateError(null)
   }
 
@@ -127,16 +137,22 @@ export function CatalogCombobox({ id, label, table, name, control, required, err
           aria-autocomplete="list"
           aria-expanded={open}
           aria-controls={listId}
-          aria-activedescendant={open && items[active] ? `${listId}-${active}` : undefined}
+          aria-activedescendant={open && marking && items[active] ? `${listId}-${active}` : undefined}
           aria-invalid={shownError ? true : undefined}
           aria-describedby={describedBy(id, { hint, error: shownError })}
           placeholder={required ? 'Escribí para buscar' : 'Opcional: escribí para buscar'}
           value={shown}
           disabled={creating || !!loadError}
-          onFocus={() => setOpen(true)}
+          onFocus={() => {
+            setOpen(true)
+            setNavigated(false)
+            // Abre con la opción ya elegida marcada.
+            setActive(Math.max(0, matches.findIndex((o) => o.id === field.value)))
+          }}
           onChange={(e) => {
             setText(e.target.value)
             setActive(0)
+            setNavigated(false)
             setOpen(true)
             setCreateError(null)
           }}
@@ -144,20 +160,25 @@ export function CatalogCombobox({ id, label, table, name, control, required, err
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') {
               e.preventDefault()
+              // La primera flecha marca la opción actual (o la primera); las siguientes bajan.
+              if (open && marking) setActive((a) => Math.min(a + 1, items.length - 1))
               setOpen(true)
-              setActive((a) => Math.min(a + 1, items.length - 1))
+              setNavigated(true)
             } else if (e.key === 'ArrowUp') {
               e.preventDefault()
-              setActive((a) => Math.max(a - 1, 0))
+              if (marking) setActive((a) => Math.max(a - 1, 0))
+              setNavigated(true)
             } else if (e.key === 'Enter') {
               // Enter elige y pasa al campo siguiente; nunca envía el formulario desde acá.
               e.preventDefault()
-              if (text !== null && text.trim() !== '' && open) pick(items[active], true)
+              const chosen = open && (navigated || (text !== null && text.trim() !== ''))
+              if (chosen && items[active]) pick(items[active], true)
               else advance()
             } else if (e.key === 'Tab') {
-              // Tab con algo escrito toma la opción marcada; vacío, pasa de largo.
+              // Tab con algo escrito o después de moverse con las flechas toma la opción marcada; si no, pasa de largo.
               const item = items[active]
-              if (open && text !== null && text.trim() !== '' && item?.kind === 'option') choose(item.option)
+              const chosen = open && (navigated || (text !== null && text.trim() !== ''))
+              if (chosen && item?.kind === 'option') choose(item.option)
             } else if (e.key === 'Escape') {
               setOpen(false)
               setText(null)
@@ -177,14 +198,17 @@ export function CatalogCombobox({ id, label, table, name, control, required, err
                 id={`${listId}-${i}`}
                 role="option"
                 tabIndex={-1}
-                aria-selected={i === active}
-                className={`${styles.item} ${i === active ? styles.active : ''} ${item.kind === 'create' ? styles.create : ''}`}
+                aria-selected={i === active && marking}
+                className={`${styles.item} ${i === active && marking ? styles.active : ''} ${item.kind === 'create' ? styles.create : ''}`}
                 // mousedown en lugar de click: se ejecuta antes del blur del input.
                 onMouseDown={(e) => {
                   e.preventDefault()
                   pick(item)
                 }}
-                onMouseEnter={() => setActive(i)}
+                onMouseEnter={() => {
+                  setActive(i)
+                  setNavigated(true)
+                }}
               >
                 {item.kind === 'option' ? item.option.name : `+ Crear ${NOUN[table]} "${item.text}"`}
               </div>

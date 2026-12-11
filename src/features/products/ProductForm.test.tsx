@@ -211,6 +211,32 @@ describe('Nuevo producto', () => {
     expect(fake.rpc).not.toHaveBeenCalled()
   })
 
+  it('sin escribir: las flechas marcan una opción y Enter o Tab la eligen; sin moverse, Enter pasa de largo', async () => {
+    const { user, fake } = setup()
+    fake.setTable('suppliers', [
+      { id: 's1', name: 'COCA COLA', is_active: true },
+      { id: 's2', name: 'HALCONERO', is_active: true },
+      { id: 's3', name: 'romero', is_active: true },
+    ])
+    const supplier = await screen.findByRole('combobox', { name: /^Proveedor/ })
+    await user.click(supplier)
+    const list = await screen.findByRole('listbox', { name: 'Opciones de proveedor' })
+    // Al abrir no hay ninguna marcada: Enter no elige la primera por error.
+    expect(within(list).queryByRole('option', { selected: true })).toBeNull()
+    await user.keyboard('{ArrowDown}')
+    expect(within(list).getByRole('option', { selected: true })).toHaveTextContent('COCA COLA')
+    await user.keyboard('{ArrowDown}{Enter}')
+    expect(supplier).toHaveValue('HALCONERO')
+    expect(screen.getByLabelText(/^Unidad de venta/)).toHaveFocus()
+
+    // Volver y cambiar con Tab.
+    await user.click(supplier)
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}')
+    await user.tab()
+    expect(supplier).toHaveValue('romero')
+    expect(fake.rpc).not.toHaveBeenCalled()
+  })
+
   it('Tab con algo escrito en el autocompletado toma la opción marcada', async () => {
     const { user } = setup()
     await user.type(await screen.findByRole('combobox', { name: /^Marca/ }), 'sere')

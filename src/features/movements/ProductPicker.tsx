@@ -4,6 +4,7 @@ import { Button } from '../../components/ui/Button'
 import { isBarcodeLike, normalizeBarcode } from '../../domain/barcode'
 import { toAppError } from '../../lib/errors'
 import { useSupabase } from '../../lib/supabase-context'
+import { useListKeyboard } from '../../lib/use-list-keyboard'
 import { findProductByBarcode, searchProducts, type ProductOption } from './movements-api'
 import styles from './Movements.module.css'
 
@@ -54,6 +55,8 @@ export function ProductPicker({ id, value, onChange, error, includeInactive = fa
     enabled: value === null,
     staleTime: 30_000,
   })
+
+  const { active: markedIndex, listRef: resultsRef, onKeyDown: listKeyDown, reset: resetMarked } = useListKeyboard(value === null ? (query.data?.length ?? 0) : 0)
 
   function choose(product: ProductOption) {
     setScanMessage(null)
@@ -112,12 +115,16 @@ export function ProductPicker({ id, value, onChange, error, includeInactive = fa
         onChange={(e) => {
           setScanMessage(null)
           setText(e.target.value)
+          resetMarked()
         }}
         onKeyDown={(e) => {
+          if (listKeyDown(e)) return
           if (e.key === 'Enter') {
             // Que el Enter del lector no envíe el formulario ni cierre nada.
             e.preventDefault()
-            void onEnter()
+            const marked = markedIndex >= 0 ? query.data?.[markedIndex] : undefined
+            if (marked) choose(marked)
+            else void onEnter()
           }
         }}
       />
@@ -126,7 +133,7 @@ export function ProductPicker({ id, value, onChange, error, includeInactive = fa
           {scanMessage}
         </p>
       )}
-      <ul id={listId} className={styles.options} aria-label="Productos encontrados">
+      <ul id={listId} ref={resultsRef} className={styles.options} aria-label="Productos encontrados">
         {query.isPending && <li className={styles.muted}>Buscando…</li>}
         {query.error && <li className={styles.optionError}>{toAppError(query.error).message}</li>}
         {query.data?.length === 0 && (
@@ -134,9 +141,14 @@ export function ProductPicker({ id, value, onChange, error, includeInactive = fa
             {includeInactive ? 'No hay productos con ese texto.' : 'No hay productos activos con ese texto.'}
           </li>
         )}
-        {query.data?.map((p) => (
-          <li key={p.id}>
-            <button type="button" className={styles.option} onClick={() => choose(p)}>
+        {query.data?.map((p, i) => (
+          <li key={p.id} data-list-item>
+            <button
+              type="button"
+              className={`${styles.option} ${i === markedIndex ? styles.optionActive : ''}`}
+              aria-current={i === markedIndex ? 'true' : undefined}
+              onClick={() => choose(p)}
+            >
               <span>
                 {p.name}
                 {!p.is_active && <span className={styles.muted}> (inactivo)</span>}

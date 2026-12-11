@@ -211,6 +211,24 @@ describe('pantalla de Movimientos', () => {
     expect(await screen.findByText('Ingresaron 36 u. de "Yogur frutilla".')).toBeInTheDocument()
   })
 
+  it('buscador de productos: las flechas marcan uno y Enter lo elige', async () => {
+    const { user } = setup('staff')
+    await user.click(await screen.findByRole('button', { name: '+ Ingreso de mercadería' }))
+    const list = await screen.findByRole('list', { name: 'Productos encontrados' })
+    const buttons = await waitFor(() => {
+      const b = within(list).getAllByRole('button')
+      expect(b.length).toBeGreaterThan(1)
+      return b
+    })
+    const second = buttons[1]!.firstElementChild?.textContent ?? ''
+    await user.click(screen.getByPlaceholderText(/^Buscar por nombre, SKU/))
+    await user.keyboard('{ArrowDown}{ArrowDown}')
+    expect(within(list).getAllByRole('button')[1]).toHaveAttribute('aria-current', 'true')
+    await user.keyboard('{Enter}')
+    expect(await screen.findByRole('button', { name: 'Cambiar' })).toBeInTheDocument()
+    expect(screen.getByText(second)).toBeInTheDocument()
+  })
+
   it('el empleado solo puede elegir consumo interno', async () => {
     const { user } = setup('staff')
     await user.click(await screen.findByRole('button', { name: 'Consumo interno' }))
