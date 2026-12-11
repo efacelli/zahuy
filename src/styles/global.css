@@ -95,3 +95,39 @@ textarea {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Lista de un desplegable abierta con el teclado (src/lib/open-select-on-tab.ts). */
+.select-keyboard-list {
+  position: fixed;
+  z-index: calc(var(--z-toast) + 1);
+  max-height: 280px;
+  max-width: min(480px, 90vw);
+  overflow-y: auto;
+  padding: var(--space-1) 0;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.select-keyboard-option {
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.select-keyboard-option[aria-selected='true'] {
+  font-weight: 600;
+}
+
+/* La marcada con las flechas: fondo oscuro y letra blanca, bien distinta del resto (no solo el color). */
+.select-keyboard-option.is-active {
+  background: var(--color-primary);
+  color: #fff;
+  outline: 2px solid var(--color-primary);
+}
+
+.select-keyboard-option[aria-disabled='true'] {
+  color: var(--color-text-muted);
+  cursor: default;
+}
