@@ -185,3 +185,14 @@
   color: var(--color-warning);
   font-weight: 600;
 }
+
+/* Resultado marcado con las flechas: fondo oscuro y letra blanca. */
+.optionActive,
+.optionActive:hover {
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.optionActive span {
+  color: inherit;
+}

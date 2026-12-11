@@ -13,6 +13,7 @@ import { toAppError } from '../../lib/errors'
 import { newIdempotencyKey } from '../../lib/idempotency'
 import { parseDecimalInput } from '../../lib/numbers'
 import { useSupabase } from '../../lib/supabase-context'
+import { useListKeyboard } from '../../lib/use-list-keyboard'
 import { useBarcodeScanner } from '../barcode/useBarcodeScanner'
 import { searchProducts } from '../movements/movements-api'
 import {
@@ -109,6 +110,8 @@ export function SaleScreen({ session, onLeave }: { session: OpenSession; onLeave
     enabled: searchText.length >= 2 && !isCode,
     staleTime: 30_000,
   })
+
+  const { active: markedIndex, listRef: resultsRef, onKeyDown: listKeyDown, reset: resetMarked } = useListKeyboard(!isCode && searchText.length >= 2 ? (results.data?.length ?? 0) : 0)
 
   // F12 cobra desde cualquier lado de la pantalla.
   useEffect(() => {
@@ -227,11 +230,15 @@ export function SaleScreen({ session, onLeave }: { session: OpenSession; onLeave
               onChange={(e) => {
                 setMessage(null)
                 setText(e.target.value)
+                resetMarked()
               }}
               onKeyDown={(e) => {
+                if (listKeyDown(e)) return
                 if (e.key === 'Enter') {
                   e.preventDefault()
-                  void onEnter()
+                  const marked = markedIndex >= 0 ? results.data?.[markedIndex] : undefined
+                  if (marked) void pick(marked.id)
+                  else void onEnter()
                 }
               }}
             />
@@ -262,12 +269,17 @@ export function SaleScreen({ session, onLeave }: { session: OpenSession; onLeave
               </Button>
             </div>
             {!isCode && searchText.length >= 2 && (
-              <ul className={styles.results} aria-label="Productos encontrados">
+              <ul ref={resultsRef} className={styles.results} aria-label="Productos encontrados">
                 {results.isPending && <li className={styles.muted}>Buscando…</li>}
                 {results.data?.length === 0 && <li className={styles.muted}>No hay productos activos con ese texto.</li>}
-                {results.data?.map((p) => (
-                  <li key={p.id}>
-                    <button type="button" className={styles.result} onClick={() => void pick(p.id)}>
+                {results.data?.map((p, i) => (
+                  <li key={p.id} data-list-item>
+                    <button
+                      type="button"
+                      className={`${styles.result} ${i === markedIndex ? styles.resultActive : ''}`}
+                      aria-current={i === markedIndex ? 'true' : undefined}
+                      onClick={() => void pick(p.id)}
+                    >
                       <span>{p.name}</span>
                       <span className={styles.muted}>SKU {p.sku}</span>
                     </button>

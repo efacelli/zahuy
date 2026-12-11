@@ -458,6 +458,26 @@ describe('pantalla de caja', () => {
     expect(screen.getByRole('table', { name: 'Productos del carrito' })).toBeInTheDocument()
   })
 
+  it('buscar por nombre: las flechas marcan un resultado y Enter lo agrega', async () => {
+    const { user } = setup()
+    await enterSale(user)
+    await user.type(scanField(), 'yo')
+    const list = await screen.findByRole('list', { name: 'Productos encontrados' })
+    const names = await waitFor(() => {
+      const buttons = within(list).getAllByRole('button')
+      expect(buttons.length).toBeGreaterThan(1)
+      return buttons.map((b) => b.firstElementChild?.textContent ?? '')
+    })
+    // Sin marcar, varios resultados: Enter no agrega nada.
+    await user.keyboard('{Enter}')
+    expect(screen.getByText('El carrito está vacío.')).toBeInTheDocument()
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{ArrowUp}{ArrowDown}')
+    expect(within(list).getAllByRole('button')[1]).toHaveAttribute('aria-current', 'true')
+    await user.keyboard('{Enter}')
+    const cart = await screen.findByRole('table', { name: 'Productos del carrito' })
+    expect(cart).toHaveTextContent(names[1]!)
+  })
+
   it('código desconocido: avisa y no agrega nada', async () => {
     const { user } = setup()
     await enterSale(user)

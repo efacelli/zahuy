@@ -24,8 +24,10 @@
   cursor: pointer;
 }
 
+/* La marcada con las flechas: fondo oscuro y letra blanca, igual que en los desplegables. */
 .active {
-  background: var(--color-primary-soft);
+  background: var(--color-primary);
+  color: #fff;
 }
 
 .create {
