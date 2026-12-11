@@ -320,6 +320,18 @@ describe('comprobante fiscal impreso', () => {
     // Al cerrar el cuadro de impresión se desmonta y el body vuelve a imprimir el ticket.
     await waitFor(() => expect(document.querySelector('[data-print="a4"]')).toBeNull())
     expect(document.body).not.toHaveAttribute('data-print-a4')
+
+    // «Descargar PDF»: mismo cuadro, con el nombre del archivo en el título y la ayuda para guardarlo.
+    const title = document.title
+    let titleWhilePrinting = ''
+    print.mockImplementation(() => {
+      titleWhilePrinting = document.title
+    })
+    await user.click(within(dialog).getByRole('button', { name: 'Descargar PDF' }))
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(2))
+    expect(titleWhilePrinting).toBe('Factura B 00011-00000012')
+    await waitFor(() => expect(document.title).toBe(title))
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Guardar como PDF')
     print.mockRestore()
     localStorage.removeItem('zahuy.a4-copies')
   })

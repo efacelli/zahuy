@@ -170,6 +170,8 @@ export function BillingSection({
   /** Factura B en hoja A4: cuántas copias (se recuerda en este equipo) y si se está imprimiendo. */
   const [copies, setCopies] = useState(readA4Copies)
   const [printingA4, setPrintingA4] = useState(false)
+  /** «Descargar PDF» usa el mismo cuadro de impresión: se recuerda cómo guardarlo. */
+  const [pdfHint, setPdfHint] = useState(false)
   const stopPrintingA4 = useCallback(() => setPrintingA4(false), [])
   const store = useQuery({ queryKey: STORE_INFO_KEY, queryFn: () => fetchStoreInfo(client), staleTime: 300_000 })
 
@@ -344,6 +346,19 @@ export function BillingSection({
                 ))}
               </select>
               <Button onClick={() => setPrintingA4(true)}>Imprimir factura A4</Button>
+              <Button
+                onClick={() => {
+                  setPdfHint(true)
+                  setPrintingA4(true)
+                }}
+              >
+                Descargar PDF
+              </Button>
+              {pdfHint && (
+                <p className={styles.pdfHint} role="status">
+                  En el cuadro de impresión elegí «Guardar como PDF» como impresora y tocá Guardar.
+                </p>
+              )}
             </div>
           )}
           <FiscalTicket doc={shown} settings={settings.data} items={items} invoice={shownInvoice} />
