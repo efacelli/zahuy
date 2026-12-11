@@ -7,6 +7,7 @@ import {
   VAT_CONDITIONS,
   arDate,
   arcaQrUrl,
+  invoiceFileName,
   type FiscalDocumentRow,
   type FiscalSettings,
 } from './billing-api'
@@ -222,8 +223,12 @@ export function FiscalInvoiceA4({ doc, settings, items, storeName, saleCondition
 export function PrintInvoiceA4({ onDone, ...props }: InvoiceA4Props & { onDone: () => void }) {
   useEffect(() => {
     document.body.setAttribute('data-print-a4', '')
+    // El navegador usa el título de la página como nombre del PDF («Guardar como PDF»).
+    const title = document.title
+    document.title = invoiceFileName(props.doc)
     const cleanup = () => {
       document.body.removeAttribute('data-print-a4')
+      document.title = title
       onDone()
     }
     const frame = requestAnimationFrame(() => {
@@ -233,8 +238,9 @@ export function PrintInvoiceA4({ onDone, ...props }: InvoiceA4Props & { onDone: 
     return () => {
       cancelAnimationFrame(frame)
       document.body.removeAttribute('data-print-a4')
+      document.title = title
     }
-  }, [onDone])
+  }, [onDone, props.doc])
   return createPortal(
     <div className={styles.printRoot} data-print="a4">
       <style media="print">{'@page { size: A4; margin: 8mm; }'}</style>

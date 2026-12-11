@@ -647,3 +647,7 @@ export const A4_COPIES = [
 
 /** Comprobantes que salen en hoja A4: los B (consumidor final), que no discriminan IVA por línea. */
 export const isA4Printable = (doc: FiscalDocumentRow) => doc.cbte_tipo === 6 || doc.cbte_tipo === 8
+
+/** Nombre del PDF de la factura A4, por ejemplo «Factura B 00006-00005061». */
+export const invoiceFileName = (doc: FiscalDocumentRow) =>
+  `${CBTE_LABEL[doc.cbte_tipo] ?? 'Comprobante'} ${String(doc.pto_vta).padStart(5, '0')}-${String(doc.cbte_nro).padStart(8, '0')}`
