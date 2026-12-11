@@ -251,10 +251,10 @@ select throws_ok($$select public.register_sale(gen_random_uuid(), pg_temp.sid('S
   'P0001', 'INVALID_FREE_ITEM', 'descripción vacía -> INVALID_FREE_ITEM');
 select throws_ok($$select public.register_sale(gen_random_uuid(), pg_temp.sid('S1'), jsonb_build_array(pg_temp.fr('"   "', '21', '1', '500')), pg_temp.debit(500))$$,
   'P0001', 'INVALID_FREE_ITEM', 'descripción de solo espacios -> INVALID_FREE_ITEM');
-select throws_ok($$select public.register_sale(gen_random_uuid(), pg_temp.sid('S1'), jsonb_build_array(pg_temp.fr(to_jsonb(repeat('a', 81)), '21', '1', '500')), pg_temp.debit(500))$$,
-  'P0001', 'INVALID_FREE_ITEM', 'descripción de 81 caracteres -> INVALID_FREE_ITEM');
-select lives_ok($$select public.register_sale(gen_random_uuid(), pg_temp.sid('S1'), jsonb_build_array(pg_temp.fr(to_jsonb(repeat('a', 80)), '21', '1', '500')), pg_temp.debit(500))$$,
-  'descripción de 80 caracteres -> válida');
+select throws_ok($$select public.register_sale(gen_random_uuid(), pg_temp.sid('S1'), jsonb_build_array(pg_temp.fr(to_jsonb(repeat('a', 501)), '21', '1', '500')), pg_temp.debit(500))$$,
+  'P0001', 'INVALID_FREE_ITEM', 'descripción de 501 caracteres -> INVALID_FREE_ITEM');
+select lives_ok($$select public.register_sale(gen_random_uuid(), pg_temp.sid('S1'), jsonb_build_array(pg_temp.fr(to_jsonb(repeat('a', 500)), '21', '1', '500')), pg_temp.debit(500))$$,
+  'descripción de 500 caracteres (antes el tope era 80) -> válida');
 select throws_ok($$select public.register_sale(gen_random_uuid(), pg_temp.sid('S1'), jsonb_build_array(pg_temp.fr('"X"', '27', '1', '500')), pg_temp.debit(500))$$,
   'P0001', 'INVALID_FREE_ITEM', 'IVA 27 -> INVALID_FREE_ITEM');
 select throws_ok($$select public.register_sale(gen_random_uuid(), pg_temp.sid('S1'), jsonb_build_array(pg_temp.fr('"X"', '"21"', '1', '500')), pg_temp.debit(500))$$,
