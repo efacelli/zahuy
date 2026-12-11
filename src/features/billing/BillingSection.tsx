@@ -35,7 +35,7 @@ import {
   type ReceiverForm,
 } from './billing-api'
 import { FiscalTicket, type FiscalTicketItem } from './FiscalTicket'
-import { PrintInvoiceA4 } from './FiscalInvoiceA4'
+import { DownloadInvoicePdf, InvoiceA4Preview, PrintInvoiceA4, type InvoiceA4Props } from './FiscalInvoiceA4'
 import { fetchStoreInfo, STORE_INFO_KEY } from '../settings/sales-settings-api'
 import { ReceiverFields } from './ReceiverFields'
 import { fetchCustomer, fetchSaleCustomerId } from '../customers/customers-api'
@@ -170,9 +170,17 @@ export function BillingSection({
   /** Factura B en hoja A4: cuántas copias (se recuerda en este equipo) y si se está imprimiendo. */
   const [copies, setCopies] = useState(readA4Copies)
   const [printingA4, setPrintingA4] = useState(false)
-  /** «Descargar PDF» usa el mismo cuadro de impresión: se recuerda cómo guardarlo. */
-  const [pdfHint, setPdfHint] = useState(false)
+  const [downloadingPdf, setDownloadingPdf] = useState(false)
+  /** Factura B: se ve como la hoja A4 de ARCA; «Ver como ticket» muestra el formato de la térmica. */
+  const [asTicket, setAsTicket] = useState(false)
   const stopPrintingA4 = useCallback(() => setPrintingA4(false), [])
+  const pdfDone = useCallback(
+    (error: unknown) => {
+      setDownloadingPdf(false)
+      if (error) toast.error('No se pudo armar el PDF. Probá de nuevo o usá «Imprimir factura A4».')
+    },
+    [toast],
+  )
   const store = useQuery({ queryKey: STORE_INFO_KEY, queryFn: () => fetchStoreInfo(client), staleTime: 300_000 })
 
   if (!settings.data) return null
@@ -187,6 +195,16 @@ export function BillingSection({
   const authorized = rows.filter((d) => d.status === 'authorized')
   const shown = authorized.find((d) => d.id === viewId) ?? authorized[authorized.length - 1] ?? null
   const shownInvoice = shown?.kind === 'credit_note' ? rows.find((d) => d.kind === 'invoice' && d.status === 'authorized') : undefined
+
+  const a4View = shown !== null && isA4Printable(shown) && !asTicket
+  const a4Props: Omit<InvoiceA4Props, 'copies'> | null = shown && {
+    doc: shown,
+    settings: settings.data,
+    items,
+    invoice: shownInvoice,
+    storeName: store.data?.store_name ?? null,
+    saleCondition: saleCustomer.data ? 'Cuenta Corriente' : 'Contado',
+  }
 
   function openForm(action: EmitRequest['action']) {
     setMessage(null)
@@ -346,34 +364,23 @@ export function BillingSection({
                 ))}
               </select>
               <Button onClick={() => setPrintingA4(true)}>Imprimir factura A4</Button>
-              <Button
-                onClick={() => {
-                  setPdfHint(true)
-                  setPrintingA4(true)
-                }}
-              >
+              <Button loading={downloadingPdf} onClick={() => setDownloadingPdf(true)}>
                 Descargar PDF
               </Button>
-              {pdfHint && (
-                <p className={styles.pdfHint} role="status">
-                  En el cuadro de impresión elegí «Guardar como PDF» como impresora y tocá Guardar.
-                </p>
-              )}
+              <Button variant="ghost" onClick={() => setAsTicket((v) => !v)}>
+                {asTicket ? 'Ver como factura A4' : 'Ver como ticket'}
+              </Button>
             </div>
           )}
-          <FiscalTicket doc={shown} settings={settings.data} items={items} invoice={shownInvoice} />
-          {printingA4 && (
-            <PrintInvoiceA4
-              doc={shown}
-              settings={settings.data}
-              items={items}
-              invoice={shownInvoice}
-              storeName={store.data?.store_name ?? null}
-              saleCondition={saleCustomer.data ? 'Cuenta Corriente' : 'Contado'}
-              copies={copies}
-              onDone={stopPrintingA4}
-            />
+          {a4View && a4Props && <InvoiceA4Preview {...a4Props} />}
+          {/* El comprobante para la térmica se imprime con «Imprimir ticket» aunque en pantalla se vea la hoja A4. */}
+          <div className={a4View ? styles.screenHidden : undefined}>
+            <FiscalTicket doc={shown} settings={settings.data} items={items} invoice={shownInvoice} />
+          </div>
+          {printingA4 && a4Props && (
+            <PrintInvoiceA4 {...a4Props} copies={copies} onDone={stopPrintingA4} />
           )}
+          {downloadingPdf && a4Props && <DownloadInvoicePdf {...a4Props} copies={copies} onDone={pdfDone} />}
         </>
       )}
     </section>
