@@ -257,3 +257,33 @@
     visibility: visible !important;
   }
 }
+
+/* Hojas que se dibujan para el PDF: fuera de la vista y a tamaño real. */
+.pdfSource {
+  position: fixed;
+  top: 0;
+  left: -10000px;
+  width: 194mm;
+  background: #fff;
+}
+
+@media print {
+  .pdfSource {
+    display: none !important;
+  }
+}
+
+/* Vista previa en pantalla de la factura A4, achicada para que entre en el diálogo. */
+.preview {
+  zoom: 0.66;
+  margin: 0 auto;
+  width: 194mm;
+  border: 1px solid #999;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
+}
+
+@media print {
+  .preview {
+    display: none;
+  }
+}

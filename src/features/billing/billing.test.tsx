@@ -3,6 +3,9 @@ import userEvent from '@testing-library/user-event'
 import { render } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { FiscalInvoiceA4 } from './FiscalInvoiceA4'
+import * as pdf from './invoice-pdf'
+
+vi.mock('./invoice-pdf', () => ({ downloadInvoicePdf: vi.fn(() => Promise.resolve()) }))
 import { createFakeSupabase, fakeSession } from '../../test/fakeSupabase'
 import { renderApp } from '../../test/renderApp'
 import { arcaQrUrl, emitFiscalDocument, fiscalMessage, formatCbteNumber, receiverError, receiverFromCustomer, validateFiscalSettings, EMPTY_RECEIVER, type FiscalDocumentRow } from './billing-api'
@@ -312,6 +315,11 @@ describe('comprobante fiscal impreso', () => {
     const { user } = setupFiscal()
     const dialog = await openSale(user)
     await within(dialog).findByLabelText('Comprobante fiscal')
+    // En pantalla se ve la hoja A4 (como el PDF de ARCA); el ticket sigue para la térmica.
+    expect(within(dialog).getByRole('region', { name: 'Factura B en A4: original' })).toHaveTextContent('Comp. Nro: 00000012')
+    await user.click(within(dialog).getByRole('button', { name: 'Ver como ticket' }))
+    expect(within(dialog).queryByRole('region', { name: 'Factura B en A4: original' })).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Ver como factura A4' }))
     await user.selectOptions(within(dialog).getByLabelText('Hoja A4'), '3')
     expect(localStorage.getItem('zahuy.a4-copies')).toBe('3')
     const print = vi.spyOn(window, 'print').mockImplementation(() => {})
@@ -321,17 +329,18 @@ describe('comprobante fiscal impreso', () => {
     await waitFor(() => expect(document.querySelector('[data-print="a4"]')).toBeNull())
     expect(document.body).not.toHaveAttribute('data-print-a4')
 
-    // «Descargar PDF»: mismo cuadro, con el nombre del archivo en el título y la ayuda para guardarlo.
-    const title = document.title
-    let titleWhilePrinting = ''
-    print.mockImplementation(() => {
-      titleWhilePrinting = document.title
-    })
+    // «Descargar PDF»: arma el archivo directo, con una hoja por copia y el número de la factura como nombre.
     await user.click(within(dialog).getByRole('button', { name: 'Descargar PDF' }))
-    await waitFor(() => expect(print).toHaveBeenCalledTimes(2))
-    expect(titleWhilePrinting).toBe('Factura B 00011-00000012')
-    await waitFor(() => expect(document.title).toBe(title))
-    expect(within(dialog).getByRole('status')).toHaveTextContent('Guardar como PDF')
+    await waitFor(() => expect(pdf.downloadInvoicePdf).toHaveBeenCalledOnce())
+    const [pages, name] = vi.mocked(pdf.downloadInvoicePdf).mock.calls[0]!
+    expect(pages.map((p) => p.getAttribute('aria-label'))).toEqual([
+      'Factura B en A4: original',
+      'Factura B en A4: duplicado',
+      'Factura B en A4: triplicado',
+    ])
+    expect(name).toBe('Factura B 00011-00000012')
+    expect(print).toHaveBeenCalledOnce()
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Descargar PDF' })).toBeEnabled())
     print.mockRestore()
     localStorage.removeItem('zahuy.a4-copies')
   })

@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { formatDate } from '../../lib/dates'
 import {
@@ -12,6 +12,7 @@ import {
   type FiscalSettings,
 } from './billing-api'
 import { QrCode, type FiscalTicketItem } from './FiscalTicket'
+import { downloadInvoicePdf } from './invoice-pdf'
 import styles from './FiscalInvoiceA4.module.css'
 
 const COPY_NAMES = ['ORIGINAL', 'DUPLICADO', 'TRIPLICADO']
@@ -57,7 +58,7 @@ export function FiscalInvoiceA4({ doc, settings, items, storeName, saleCondition
   const adjustment = Math.round((doc.imp_total - itemsTotal) * 100) / 100
 
   const page = (copy: string) => (
-    <section key={copy} className={styles.page} aria-label={`${CBTE_LABEL[doc.cbte_tipo] ?? 'Comprobante'} en A4: ${copy.toLowerCase()}`}>
+    <section key={copy} className={styles.page} data-a4-page aria-label={`${CBTE_LABEL[doc.cbte_tipo] ?? 'Comprobante'} en A4: ${copy.toLowerCase()}`}>
       <div className={styles.frame}>
         <p className={styles.copy}>{copy}</p>
         {doc.environment !== 'produccion' && <p className={styles.test}>PRUEBA · SIN VALIDEZ FISCAL</p>}
@@ -247,5 +248,43 @@ export function PrintInvoiceA4({ onDone, ...props }: InvoiceA4Props & { onDone: 
       <FiscalInvoiceA4 {...props} />
     </div>,
     document.body,
+  )
+}
+
+/**
+ * Descarga la factura A4 como PDF: dibuja las hojas fuera de la vista (al tamaño real, sin la escala de la vista
+ * previa), arma el archivo y avisa al terminar con `onDone(error)`.
+ */
+export function DownloadInvoicePdf({ onDone, ...props }: InvoiceA4Props & { onDone: (error: unknown) => void }) {
+  const root = useRef<HTMLDivElement>(null)
+  const done = useRef(onDone)
+  useEffect(() => {
+    done.current = onDone
+  })
+  useEffect(() => {
+    let cancelled = false
+    const pages = [...(root.current?.querySelectorAll<HTMLElement>('[data-a4-page]') ?? [])]
+    downloadInvoicePdf(pages, invoiceFileName(props.doc)).then(
+      () => !cancelled && done.current(null),
+      (error: unknown) => !cancelled && done.current(error),
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [props.doc])
+  return createPortal(
+    <div ref={root} className={styles.pdfSource} aria-hidden="true">
+      <FiscalInvoiceA4 {...props} />
+    </div>,
+    document.body,
+  )
+}
+
+/** Vista previa en pantalla (una sola copia, achicada). */
+export function InvoiceA4Preview(props: Omit<InvoiceA4Props, 'copies'>) {
+  return (
+    <div className={styles.preview}>
+      <FiscalInvoiceA4 {...props} copies={1} />
+    </div>
   )
 }

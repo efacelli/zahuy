@@ -225,9 +225,9 @@
   margin-bottom: var(--space-3);
 }
 
-.pdfHint {
-  flex-basis: 100%;
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--color-text-muted);
+/* Ticket fiscal que no se ve en pantalla (se ve la hoja A4) pero sí sale con «Imprimir ticket». */
+@media screen {
+  .screenHidden {
+    display: none;
+  }
 }

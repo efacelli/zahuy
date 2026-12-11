@@ -12,7 +12,8 @@ export default defineConfig({
           groups: [
             { name: 'vendor-react', test: /node_modules[\\/](react|react-dom|scheduler|react-router)[\\/]/ },
             { name: 'vendor-supabase', test: /node_modules[\\/]@supabase[\\/]/ },
-            { name: 'vendor', test: /node_modules[\\/]/ },
+            // Las librerías del PDF de la factura A4 quedan fuera: se bajan recién al tocar «Descargar PDF».
+            { name: 'vendor', test: /node_modules[\\/](?!(jspdf|html2canvas|html2canvas-pro|fflate|fast-png|iobuffer|pako|canvg|dompurify|rgbcolor|stackblur-canvas|svg-pathdata|raf|performance-now|text-segmentation|css-line-break|utrie|base64-arraybuffer|@babel[\\/]runtime|core-js)[\\/])/ },
           ],
         },
       },
