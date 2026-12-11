@@ -637,3 +637,13 @@ export async function fetchCaeaReports(client: SupabaseClient, documentIds: stri
   for (const r of (data ?? []) as unknown as CaeaReportRow[]) latest[r.document_id] = r
   return latest
 }
+
+/** Copias que se imprimen, como las del comprobante en PDF de ARCA. */
+export const A4_COPIES = [
+  { value: 1, label: 'Original' },
+  { value: 2, label: 'Original y duplicado' },
+  { value: 3, label: 'Original, duplicado y triplicado' },
+] as const
+
+/** Comprobantes que salen en hoja A4: los B (consumidor final), que no discriminan IVA por línea. */
+export const isA4Printable = (doc: FiscalDocumentRow) => doc.cbte_tipo === 6 || doc.cbte_tipo === 8

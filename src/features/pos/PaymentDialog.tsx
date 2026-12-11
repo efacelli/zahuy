@@ -157,7 +157,8 @@ export function PaymentDialog({
           createdAt: row.created_at,
           lines: lines.map((l) => ({
             name: lineName(l),
-            manual: l.kind !== 'product',
+            code: l.kind === 'free' ? null : l.product.sku,
+            manual: l.kind !== 'product' || l.unitPrice !== null,
             quantity: l.quantity,
             lineTotal: l.total,
             discountPercent: l.appliedPercent,

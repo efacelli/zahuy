@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { FormField } from '../../components/ui/FormField'
 import { Modal } from '../../components/ui/Modal'
+import { formatMoney } from '../../lib/format'
 import { parseAmount, type FreeVatRate } from './cart'
 import styles from './Pos.module.css'
 
@@ -27,12 +28,14 @@ export function FreeItemDialog({ onCancel, onAdd }: { onCancel: () => void; onAd
   const descriptionError = text === '' ? 'Escribí qué es (por ejemplo, «Pan casero»).' : null
   const quantity = /^\d+$/.test(quantityText.trim()) ? Number(quantityText) : null
   const quantityError = quantity === null || quantity < 1 ? 'Escribí una cantidad entera, 1 o más.' : null
+  /** Precio de una unidad (P-88): el total es cantidad × precio. */
   const amount = parseAmount(amountText)
+  const total = amount.value !== null && quantity !== null && quantity >= 1 ? Math.round(amount.value * quantity * 100) / 100 : null
 
   function confirm() {
     setShowErrors(true)
     if (descriptionError || quantityError || amount.value === null || quantity === null) return
-    onAdd({ description: text, vatRate, quantity, total: amount.value })
+    onAdd({ description: text, vatRate, quantity, total: Math.round(amount.value * quantity * 100) / 100 })
   }
 
   return (
@@ -88,10 +91,10 @@ export function FreeItemDialog({ onCancel, onAdd }: { onCancel: () => void; onAd
           </FormField>
         </div>
         <FormField
-          label="Importe total"
+          label="Precio por unidad"
           htmlFor="free-amount"
           required
-          hint="Lo que se cobra por todas las unidades, con IVA."
+          hint="Lo que vale una unidad, con IVA. Se multiplica por la cantidad."
           error={showErrors ? (amount.error ?? undefined) : undefined}
         >
           <input
@@ -109,6 +112,15 @@ export function FreeItemDialog({ onCancel, onAdd }: { onCancel: () => void; onAd
             }}
           />
         </FormField>
+        <p className={styles.freeTotal} aria-live="polite">
+          Total: <strong>{total === null ? '—' : formatMoney(total)}</strong>
+          {total !== null && quantity !== null && quantity > 1 && (
+            <span className={styles.muted}>
+              {' '}
+              ({quantity} × {formatMoney(amount.value!)})
+            </span>
+          )}
+        </p>
       </div>
     </Modal>
   )
