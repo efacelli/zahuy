@@ -12,7 +12,8 @@ export interface FreeItem {
   total: number
 }
 
-const MAX_DESCRIPTION = 80
+/** Tope de seguridad de la base (§20.8, P-87): antes eran 80 caracteres. */
+const MAX_DESCRIPTION = 500
 
 /** Producto que no está cargado en Zahuy (§20.8): no descuenta stock. */
 export function FreeItemDialog({ onCancel, onAdd }: { onCancel: () => void; onAdd: (item: FreeItem) => void }) {
