@@ -1,10 +1,13 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './app/App'
+import { installOpenSelectOnTab } from './lib/open-select-on-tab'
 import './styles/global.css'
 
 const root = document.getElementById('root')
 if (!root) throw new Error('No se encontró el elemento #root.')
+
+installOpenSelectOnTab()
 
 createRoot(root).render(
   <StrictMode>
